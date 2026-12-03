@@ -73,3 +73,12 @@ def test_api_returns_503_and_stores_nothing_when_ollama_is_down(client):
     from app.database import SessionLocal
     with SessionLocal() as s:
         assert s.scalars(select(EmailRecord)).all() == []  # resend later is safe
+
+
+def test_planner_is_schema_constrained():
+    requests = []
+    plan = {"subtasks": [{"agent": "MailIntelligence", "instruction": "find deadlines in my email"}]}
+    assert fake_ollama(json.dumps(plan), requests).plan_subtasks("check my mail") == plan
+    [body] = requests
+    assert "MailIntelligence" in json.dumps(body["format"])  # the arm names are an enum in the schema
+    assert fake_ollama("not json").plan_subtasks("x") == {}

@@ -7,16 +7,16 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.agents import academic_intel, internship_intel, mail_intel
-from app.agents.central_coordinator import generate_briefing
+from app.agents.central_coordinator import ask, generate_briefing
 from app.agents.deadline_guardian import normalize_interval
 from app.config import settings
 from app.database import get_db
 from app.llm import LLMProvider, LLMUnavailable, get_llm
-from app.models import AgentEvent, AgentRun, Notification, Opportunity, Task, TaskRevision, UserPreferences, ensure_user, now
+from app.models import AgentEvent, AgentRun, AskJob, AskSubtask, Notification, Opportunity, Task, TaskRevision, UserPreferences, ensure_user, now
 from app.orchestration.contracts import TaskConfirmed, TaskRescheduled
 from app.orchestration.outbox import emit, track_run
-from app.schemas import (AcademicQuery, DocumentUpload, NotificationOut, OpportunityOut, OpportunityStatusUpdate,
-                         RawEmail, TaskCreate, TaskOut, TaskUpdate)
+from app.schemas import (AcademicQuery, AskIn, AskJobOut, AskSubtaskOut, DocumentUpload, NotificationOut,
+                         OpportunityOut, OpportunityStatusUpdate, RawEmail, TaskCreate, TaskOut, TaskUpdate)
 
 router = APIRouter(prefix="/api/v1")
 Db = Annotated[Session, Depends(get_db)]
@@ -208,6 +208,26 @@ def upload_course_document(body: DocumentUpload, db: Db, user: User, llm: LLM):
 @router.post("/academic/query")
 def academic_query(body: AcademicQuery, db: Db, user: User):
     return academic_intel.query(db, user, body.question)
+
+
+# --- ask the central brain ------------------------------------------------
+
+def job_out(db: Session, job: AskJob) -> AskJobOut:
+    out = AskJobOut.model_validate(job)
+    rows = db.scalars(select(AskSubtask).where(AskSubtask.job_id == job.id).order_by(AskSubtask.created_at))
+    out.subtasks = [AskSubtaskOut.model_validate(r) for r in rows]
+    return out
+
+
+@router.post("/ask", response_model=AskJobOut, status_code=202)
+def ask_brain(body: AskIn, db: Db, user: User, llm: LLM):
+    """Hand a request to the central brain. The arms work in the background; poll GET /ask/{id} for the answer."""
+    return job_out(db, ask(db, user, body.message, llm))
+
+
+@router.get("/ask/{job_id}", response_model=AskJobOut)
+def get_ask_job(job_id: str, db: Db, user: User):
+    return job_out(db, _owned(db, AskJob, job_id, user))
 
 
 # --- dashboard & observability ------------------------------------------

@@ -68,3 +68,18 @@ class DeadlineConflictDetected(BaseAgentEvent):
     overlap_end_utc: AwareDatetime
     conflict_severity: EventPriority
     description: str
+
+
+class SubtaskAssigned(BaseAgentEvent):
+    """Brain -> arm, or arm -> arm over the nerve ring: one piece of an /ask job."""
+    job_id: str
+    subtask_id: str
+    agent: str
+    instruction: str
+
+
+class SubtaskReported(BaseAgentEvent):
+    job_id: str
+    subtask_id: str
+    agent: str
+    ok: bool

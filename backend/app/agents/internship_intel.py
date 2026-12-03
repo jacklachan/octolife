@@ -1,14 +1,16 @@
 """Agent 2: Internship Intelligence. Reads whitelisted feeds; never applies or submits anything."""
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from pydantic import AwareDatetime, BaseModel, HttpUrl, ValidationError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.agents.base import create_task
 from app.models import AuditEvent, EvidenceSource, Opportunity, UserPreferences, now
 from app.orchestration.contracts import OpportunityDiscovered
+from app.orchestration.delegation import arm
 from app.orchestration.outbox import emit, track_run
 
 AGENT = "InternshipIntelligence"
@@ -91,3 +93,35 @@ def harvest(session, user: UserPreferences, adapters) -> list[Opportunity]:
                 discovered.append(opp)
     session.commit()
     return discovered
+
+
+# --- /ask subtasks ---------------------------------------------------------------------------------
+
+_FILLER = set("a an and any are at do for get i in is it me my new of on open or show the to what which with "
+              "intern interns internship internships job jobs listing listings apply opening openings".split())
+
+
+@arm(AGENT)
+def answer_subtask(session, ctx) -> str:
+    """Open listings matching the request, then asks the Deadline Guardian how busy the student is before
+    each closing date (arm-to-arm, the brain is not involved)."""
+    opps = session.scalars(select(Opportunity).where(
+        Opportunity.user_id == ctx.user.id, Opportunity.status.not_in(("rejected", "applied")),
+        or_(Opportunity.closing_date_utc.is_(None), Opportunity.closing_date_utc > now()))
+        .order_by(Opportunity.closing_date_utc.is_(None), Opportunity.closing_date_utc)).all()
+    if not opps:
+        return "No open internship listings stored yet. Run the harvest (POST /api/v1/opportunities/harvest) first."
+    wanted = set(re.findall(r"[a-z]+", ctx.instruction.lower())) - _FILLER
+    matched = [o for o in opps if wanted & set(re.findall(
+        r"[a-z]+", f"{o.title} {o.organization} {o.role_category} {o.location}".lower()))]
+    picks = (matched or opps)[:5]
+    lines = []
+    for o in picks:
+        closes = f"closes {o.closing_date_utc:%d %b %Y}" if o.closing_date_utc else "no closing date"
+        lines.append(f"- **{o.title}** @ {o.organization} ({o.location}), {closes} - {o.canonical_url}")
+    dated = [o.closing_date_utc for o in picks if o.closing_date_utc]
+    if dated:
+        ctx.delegate("DeadlineGuardian", "What else is due before these closing dates: "
+                     + ", ".join(d.isoformat() for d in dated))
+        lines += ["", "_Asked DeadlineGuardian how busy you are before the closing dates._"]
+    return "\n".join(lines)

@@ -8,6 +8,7 @@ from sqlalchemy import select, text
 from app.agents.base import propose_from_extraction
 from app.llm import Extraction, LLMProvider, wrap_untrusted
 from app.models import AcademicDocument, AcademicDocumentChunk, AuditEvent, Course, UserPreferences, now
+from app.orchestration.delegation import arm
 from app.orchestration.outbox import track_run
 
 AGENT = "AcademicIntelligence"
@@ -89,3 +90,17 @@ def query(session, user: UserPreferences, question: str, k: int = 3) -> dict:
         return {"answer": NOT_FOUND, "citations": []}
     citations = [{"filename": r.filename, "chunk_index": r.chunk_index, "text": r.chunk_text} for r in rows]
     return {"answer": rows[0].chunk_text, "citations": citations}
+
+
+# --- /ask subtasks ---------------------------------------------------------------------------------
+
+@arm(AGENT)
+def answer_subtask(session, ctx) -> str:
+    result = query(session, ctx.user, ctx.instruction)
+    if not result["citations"]:
+        return NOT_FOUND
+    top, *rest = result["citations"]
+    lines = [f"> {top['text'][:400]}", f"Source: {top['filename']}, chunk {top['chunk_index']}"]
+    if rest:
+        lines.append("Also relevant: " + ", ".join(f"{c['filename']} chunk {c['chunk_index']}" for c in rest))
+    return "\n".join(lines)

@@ -1,2 +1,2 @@
-# Importing the event-driven agents registers their outbox subscribers.
-from app.agents import central_coordinator, deadline_guardian  # noqa: F401
+# Importing the agents registers their outbox subscribers and /ask subtask handlers.
+from app.agents import academic_intel, central_coordinator, deadline_guardian, internship_intel, mail_intel  # noqa: F401

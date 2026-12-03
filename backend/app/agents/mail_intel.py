@@ -9,8 +9,9 @@ from sqlalchemy import select
 
 from app.agents.base import propose_from_extraction
 from app.llm import Extraction, LLMProvider, wrap_untrusted
-from app.models import AuditEvent, EmailRecord, UserPreferences, now
+from app.models import AuditEvent, EmailRecord, EvidenceSource, Task, UserPreferences, now
 from app.orchestration.contracts import EmailProcessed
+from app.orchestration.delegation import arm
 from app.orchestration.outbox import emit, track_run
 
 AGENT = "MailIntelligence"
@@ -67,3 +68,28 @@ def ingest_email(session, user: UserPreferences, raw: str, llm: LLMProvider) -> 
              tasks_extracted_count=len(tasks))
     session.commit()
     return record
+
+
+# --- /ask subtasks ---------------------------------------------------------------------------------
+
+@arm(AGENT)
+def answer_subtask(session, ctx) -> str:
+    """Recent academic/career mail and the tasks found in it; asks the Deadline Guardian about upcoming ones."""
+    records = session.scalars(select(EmailRecord).where(
+        EmailRecord.user_id == ctx.user.id, EmailRecord.classification_label.in_(("academic", "career")))
+        .order_by(EmailRecord.sent_at.desc()).limit(5)).all()
+    if not records:
+        return "No academic or career emails ingested yet."
+    lines, upcoming = [], []
+    for record in records:
+        tasks = session.scalars(select(Task).join(EvidenceSource, Task.evidence_source_id == EvidenceSource.id)
+                                .where(EvidenceSource.source_type == "email",
+                                       EvidenceSource.source_reference_id == record.id)).all()
+        found = "; ".join(f"{t.title} (due {t.due_datetime_utc:%d %b %H:%M} UTC)" for t in tasks) or "no dated tasks"
+        lines.append(f"- **{record.subject}** from {record.sender}, {record.sent_at:%d %b}: {found}")
+        upcoming += [t.due_datetime_utc for t in tasks if t.status in ("proposed", "confirmed") and t.due_datetime_utc > now()]
+    if upcoming:
+        ctx.delegate("DeadlineGuardian", "What else is due before these email deadlines: "
+                     + ", ".join(d.isoformat() for d in sorted(upcoming)[:5]))
+        lines += ["", "_Asked DeadlineGuardian what competes with these deadlines._"]
+    return "\n".join(lines)

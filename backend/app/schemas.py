@@ -88,3 +88,29 @@ class DocumentUpload(BaseModel):
 
 class AcademicQuery(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+
+
+class AskIn(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class AskSubtaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    agent: str
+    assigned_by: str
+    instruction: str
+    status: str
+    report_markdown: str | None
+
+
+class AskJobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    request_text: str
+    plan_source: str
+    status: str
+    final_report: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    subtasks: list[AskSubtaskOut] = []
