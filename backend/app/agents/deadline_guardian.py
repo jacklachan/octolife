@@ -1,12 +1,14 @@
 """Agent 3: Deadline Guardian. Deterministic timekeeper - no LLM imports in this module, by design (ADR-002)."""
 import hashlib
+import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
 
-from app.models import Notification, Task, uid
+from app.models import Notification, Task, now, uid
 from app.orchestration.contracts import DeadlineConflictDetected, EventPriority
+from app.orchestration.delegation import arm
 from app.orchestration.outbox import emit, subscribe
 
 AGENT = "DeadlineGuardian"
@@ -105,3 +107,41 @@ def evaluate_due_reminders(session, now_utc: datetime) -> int:
         created += 1
     session.commit()
     return created
+
+
+# --- /ask subtasks ---------------------------------------------------------------------------------
+
+_WINDOWS = (("today", 1), ("tomorrow", 2), ("month", 30))  # anything else: the coming week
+_ISO = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})")
+LEAD_DAYS = 3  # how far before another arm's deadline to look for competing work
+
+
+def _line(task, tz) -> str:
+    flag = ", OVERDUE" if task.status == "overdue" or task.due_datetime_utc <= now() else ""
+    return f"- {task.due_datetime_utc.astimezone(tz):%a %d %b %H:%M} - {task.title} ({task.domain}{flag})"
+
+
+@arm(AGENT)
+def answer_subtask(session, ctx) -> str:
+    tz = user_zone(ctx.user.timezone)
+    mine = (Task.user_id == ctx.user.id, Task.status.in_(ACTIVE))
+    dates = [datetime.fromisoformat(d.replace("Z", "+00:00")) for d in _ISO.findall(ctx.instruction)]
+    if dates:  # another arm asked over the nerve ring: what else competes with these deadlines?
+        lines = []
+        for due in dates:
+            busy = session.scalars(select(Task).where(*mine, Task.due_datetime_utc >= due - timedelta(days=LEAD_DAYS),
+                                                      Task.due_datetime_utc < due).order_by(Task.due_datetime_utc)).all()
+            head = f"In the {LEAD_DAYS} days before {due.astimezone(tz):%a %d %b %H:%M}"
+            lines += [f"{head}: nothing else is due, a good window." if not busy else f"{head}, also due:",
+                      *[_line(t, tz) for t in busy]]
+        return "\n".join(lines)
+
+    days = next((n for word, n in _WINDOWS if word in ctx.instruction.lower()), 7)
+    tasks = session.scalars(select(Task).where(
+        Task.user_id == ctx.user.id, Task.status.in_((*ACTIVE, "overdue")),
+        Task.due_datetime_utc <= now() + timedelta(days=days)).order_by(Task.due_datetime_utc)).all()
+    lines = [f"**Due in the next {days} day(s):**", *([_line(t, tz) for t in tasks] or ["- Nothing due."])]
+    clashes = detect_interval_collisions([t for t in tasks if t.status in ACTIVE])
+    if clashes:
+        lines += ["", "**Clashes:**", *[f"- '{a.title}' overlaps '{b.title}' by {int(m)} min" for a, b, m in clashes]]
+    return "\n".join(lines)

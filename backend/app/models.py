@@ -228,6 +228,33 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class AskJob(Base):
+    """One request to the central brain ("what's due this week and any internships?")."""
+
+    __tablename__ = "ask_jobs"
+    id: Mapped[str] = _pk()
+    user_id: Mapped[str] = _user_fk()
+    request_text: Mapped[str] = mapped_column(Text)
+    plan_source: Mapped[str] = mapped_column(String(32))  # llm | rules
+    status: Mapped[str] = mapped_column(String(32), default="running")  # running | done
+    final_report: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created()
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class AskSubtask(Base):
+    __tablename__ = "ask_subtasks"
+    id: Mapped[str] = _pk()
+    job_id: Mapped[str] = mapped_column(ForeignKey("ask_jobs.id", ondelete="CASCADE"), index=True)
+    agent: Mapped[str] = mapped_column(String(64))
+    instruction: Mapped[str] = mapped_column(Text)
+    assigned_by: Mapped[str] = mapped_column(String(64))  # CentralCoordinator or another arm
+    status: Mapped[str] = mapped_column(String(32), default="pending")  # pending | done | failed
+    report_markdown: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created()
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
 def ensure_user(session: Session) -> UserPreferences:
     """Single-user, local-first: the configured student is the only tenant."""
     user = session.scalar(select(UserPreferences).where(UserPreferences.email == settings.user_email))
