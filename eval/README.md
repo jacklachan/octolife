@@ -6,6 +6,7 @@ Everything behind the numbers in the paper (`paper/octolife.tex`).
 ollama pull qwen2.5:0.5b
 ollama pull qwen2.5:1.5b
 ollama pull qwen2.5:7b
+ollama pull llama3.2:3b
 .venv/Scripts/python eval/run.py            # all experiments, about an hour on an 8 GB laptop GPU
 .venv/Scripts/python eval/run.py --exp summary   # just recompute summary.json from saved results
 ```
