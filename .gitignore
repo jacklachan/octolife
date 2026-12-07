@@ -7,3 +7,6 @@ __pycache__/
 *.db
 *.db-wal
 *.db-shm
+eval/results/dbs/
+eval/results/feed.json
+eval/results/run.log

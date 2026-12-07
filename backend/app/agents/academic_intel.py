@@ -100,7 +100,7 @@ def answer_subtask(session, ctx) -> str:
     if not result["citations"]:
         return NOT_FOUND
     top, *rest = result["citations"]
-    lines = [f"> {top['text'][:400]}", f"Source: {top['filename']}, chunk {top['chunk_index']}"]
+    lines = [f"> {top['text'][:1500]}", f"Source: {top['filename']}, chunk {top['chunk_index']}"]
     if rest:
         lines.append("Also relevant: " + ", ".join(f"{c['filename']} chunk {c['chunk_index']}" for c in rest))
     return "\n".join(lines)

@@ -168,10 +168,12 @@ class OllamaProvider:
     """Local model via Ollama's /api/chat, with the Extraction JSON schema enforced through `format`."""
 
     def __init__(self, base_url: str, model: str, timeout: float = 120, num_gpu: int | None = None,
-                 transport: httpx.BaseTransport | None = None):
+                 max_tokens: int = 1024, transport: httpx.BaseTransport | None = None):
         self.name = f"ollama:{model}"
         self.model = model
-        self.options = {"temperature": 0} | ({"num_gpu": num_gpu} if num_gpu is not None else {})
+        # num_predict: Ollama never stops a looping small model on its own, so every reply gets a hard length cap
+        self.options = ({"temperature": 0, "num_predict": max_tokens}
+                        | ({"num_gpu": num_gpu} if num_gpu is not None else {}))
         self.client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
         self.last_usage = (0, 0)
 
@@ -220,5 +222,5 @@ def get_llm() -> LLMProvider:
         return MockLLMProvider()
     if settings.llm_provider == "ollama":
         return OllamaProvider(settings.ollama_url, settings.ollama_model, settings.ollama_timeout,
-                              settings.ollama_num_gpu)
+                              settings.ollama_num_gpu, settings.ollama_max_tokens)
     raise ValueError(f"LLM_PROVIDER={settings.llm_provider!r} is not supported (use 'mock' or 'ollama')")

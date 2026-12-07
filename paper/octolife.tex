@@ -1,0 +1,191 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+% Figures: upload fig1_architecture.png and fig2_sequence.png (the diagrams from our draft) next to this file.
+% Until they are uploaded, a framed placeholder is shown so the paper still compiles.
+\newcommand{\figorbox}[2]{%
+  \IfFileExists{#1}{\includegraphics[width=#2]{#1}}{\fbox{\parbox[c][3cm][c]{#2}{\centering\small missing figure: \texttt{#1}}}}}
+
+\begin{document}
+
+\title{OctoLife: A Bio-Inspired Hybrid Coordination Architecture for Autonomous Multi-Agent Personal Assistants}
+
+\author{\IEEEauthorblockN{Ajeeth Kumar, Jairaj S, Krishnadasa Raja, Mohit Jain, and Lakshya Sinha}
+\IEEEauthorblockA{\textit{RV College of Engineering (RVCE)}\\
+Bengaluru, India}}
+
+\maketitle
+
+%ABSTRACT%
+
+\begin{IEEEkeywords}
+Multi-agent systems, bio-inspired architecture, hybrid coordination, small language models, transactional outbox, personal assistant, deterministic fallback.
+\end{IEEEkeywords}
+
+\section{Introduction}
+University students continuously juggle fragmented streams of time-sensitive information across institutional emails, course syllabi, and internship portals. Missing a single deadline or overlooking a scheduling conflict between an examination and a technical interview can carry significant academic or career consequences. Large Language Model (LLM) assistants offer a promising interface for unifying these workflows, but deploying them reliably as autonomous personal assistants, especially on a student's own laptop with a small local model, remains challenging.
+
+Existing LLM-based multi-agent frameworks generally fall into two architectural extremes. In \emph{centralized} (hub-and-spoke) topologies, a single orchestrator agent decomposes tasks, dispatches work, and mediates every intermediate step. Although straightforward to govern, this design forces every cross-domain check through the central model. Conversely, \emph{decentralized} (peer-to-peer) topologies allow agents to converse freely, which removes the bottleneck but introduces failure modes such as runaway delegation loops, cascading crashes, and hallucinated routing decisions~\cite{cemri2025fail}, especially with lightweight or imperfect models.
+
+Biological systems offer a middle ground. The common octopus (\emph{Octopus vulgaris}) has a distributed nervous system in which roughly two-thirds of its neurons reside in its arms rather than its central brain~\cite{hochner2012}. Each arm executes local sensory processing and motor programs autonomously~\cite{sumbre2001}, arms are interconnected by a peripheral nerve ring, and the central brain focuses on high-level goals. Inspired by this blueprint, we designed and implemented \textbf{OctoLife}, a local-first multi-agent assistant for academic and career management. Our contributions are:
+\begin{enumerate}
+\item \textbf{Hybrid bio-inspired coordination:} a Central Coordinator (brain) decomposes natural-language requests into bounded subtasks, while specialist agents (arms) delegate cross-domain checks directly to one another through an event-driven ``nerve ring'' without returning to the brain.
+\item \textbf{A deterministic reflex arc:} deadline tracking, interval-overlap detection, and reminders are isolated in an AI-free Deadline Guardian, eliminating temporal hallucination by construction.
+\item \textbf{Transactional safety guarantees:} every inter-agent handoff is a typed event in a SQLite outbox written in the same transaction as domain state, with idempotency, bounded causation depth, savepoint crash isolation, and prompt-injection delimiters.
+\item \textbf{An empirical evaluation} on a 57-query benchmark comparing monolithic, centralized and hybrid topologies across three local model sizes and a zero-LLM fallback, plus fault-injection, prompt-injection and cyclic-delegation tests. We release the benchmark and harness with the code.
+\end{enumerate}
+
+\begin{table}[t]
+\caption{Mapping Between Octopus Neuroanatomy and OctoLife}
+\label{tab:mapping}
+\centering
+\footnotesize
+\begin{tabular}{@{}p{2.2cm}p{5.6cm}@{}}
+\toprule
+\textbf{Octopus anatomy} & \textbf{OctoLife component}\\
+\midrule
+Autonomous arms & Four specialist agents, each owning one domain (Mail, Internship, Academic, Deadlines).\\
+Peripheral nerve ring & Direct arm-to-arm subtask delegation via typed outbox events, without brain involvement.\\
+Central brain & Central Coordinator: query decomposition, conflict arbitration, final synthesis.\\
+Non-deliberative reflexes & Deadline Guardian executing pure deterministic rules with no LLM dependency.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The rest of the paper is organized as follows. Section~\ref{sec:related} reviews related work. Section~\ref{sec:arch} presents the architecture and the transactional outbox. Section~\ref{sec:agents} details the agents and data model. Section~\ref{sec:safety} describes safety and fallbacks. Section~\ref{sec:eval} reports the evaluation, and Section~\ref{sec:concl} discusses limitations and concludes.
+
+\section{Related Work}\label{sec:related}
+Recent multi-agent LLM frameworks explore diverse coordination paradigms. \textbf{AutoGen}~\cite{wu2023autogen} models workflows as multi-turn conversations among LLM-backed agents, supporting group chats and hierarchical patterns. \textbf{CrewAI}~\cite{crewai} organizes role-playing agents into sequential or hierarchical pipelines. \textbf{MetaGPT}~\cite{hong2024metagpt} encodes standardized operating procedures into a software-company metaphor, and CAMEL~\cite{li2023camel} studies role-playing communicative agents. Generative Agents~\cite{park2023generative} simulate believable behaviour with memory and reflection. Surveys~\cite{wang2024survey,guo2024survey} catalogue these designs, and recent failure analyses~\cite{cemri2025fail} show that multi-agent systems frequently fail through poor task decomposition, inter-agent misalignment and missing verification.
+
+These frameworks rely mostly on continuous LLM-to-LLM text exchange with in-memory state, and they typically assume a capable hosted model. They rarely provide transactional persistence, hard bounds on delegation depth, or deterministic execution paths for safety-critical logic such as calendar arithmetic. Tool-using agents such as ReAct~\cite{yao2023react} and Toolformer~\cite{schick2023toolformer} interleave reasoning with tool calls but likewise place the model on every critical path. OctoLife differs by combining a bio-inspired hybrid topology with an asynchronous database outbox~\cite{richardson2018} and a zero-AI reflex agent, prioritizing predictability, auditability and graceful degradation on small local models~\cite{yang2024qwen25}.
+
+\section{Bio-Inspired System Architecture}\label{sec:arch}
+OctoLife maps the functional divisions of the octopus nervous system onto software components (Table~\ref{tab:mapping}). The backend is about 2,100 lines of Python using FastAPI, SQLAlchemy~2, Pydantic~2, APScheduler, and SQLite in WAL mode with FTS5 full-text search. Local models are served through Ollama.
+
+\subsection{System Topology}
+Users interact through a command-line chat or a 20-endpoint REST API (centred on \texttt{POST /api/v1/ask} and \texttt{GET /api/v1/ask/\{id\}}). Fig.~\ref{fig:arch} shows how the Central Coordinator dispatches \texttt{SubtaskAssigned} events to the arms, how the Mail and Internship arms invoke the Deadline Guardian directly across the nerve ring, and how all \texttt{SubtaskReported} events converge back at the brain.
+
+\begin{figure}[t]
+\centering
+\figorbox{fig1_architecture.png}{\columnwidth}
+\caption{OctoLife architecture: central planning, specialist arms, direct arm-to-arm delegation (nerve ring), and the shared SQLite outbox.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{The Transactional Outbox (Neural Bus)}
+Agents never call each other directly. All communication flows through one persistent queue table (\texttt{agent\_events}) implementing the transactional outbox pattern~\cite{richardson2018}:
+\begin{itemize}
+\item \textbf{Atomic persistence:} an agent writes its Pydantic-validated event in the same SQLite transaction as its domain changes, so a handoff is never lost or sent for work that did not commit.
+\item \textbf{Polling dispatch:} a scheduler delivers up to 20 pending events per second, oldest first, to subscribed handlers.
+\item \textbf{Retry and dead-lettering:} each event is processed atomically; on failure all changes roll back and the event is retried, and after 3 failures it moves to \texttt{dead\_letter\_events} with the error and stack trace.
+\item \textbf{Idempotency:} every event carries a SHA-256 key over user, event type and a natural domain key, so the same event is persisted at most once.
+\item \textbf{Bounded causation depth:} every event records its \texttt{causation\_depth}; events beyond depth 3 are dropped and audited.
+\end{itemize}
+The system defines eight event types: \texttt{EmailProcessed}, \texttt{TaskProposed}, \texttt{TaskConfirmed}, \texttt{TaskRescheduled}, \texttt{OpportunityDiscovered}, \texttt{DeadlineConflictDetected}, \texttt{SubtaskAssigned}, and \texttt{SubtaskReported}.
+
+\subsection{The ``Ask the Brain'' Hybrid Workflow}
+A request such as \emph{``what's due this month, any ML internships, and what's in my email?''} runs in six stages (Fig.~\ref{fig:seq}):
+\begin{enumerate}
+\item \textbf{Central planning:} the coordinator asks the LLM to decompose the request into at most 4 subtasks. Output is constrained by a JSON schema~\cite{willard2023guided} whose \texttt{agent} field is an enumeration of the four arms, and the plan is re-validated in Python.
+\item \textbf{Fallback planning:} if no LLM is configured, the call fails, or the plan is invalid, the brain routes by keywords (e.g., ``internship'' to Internship Intelligence, ``due'' or ``week'' to the Deadline Guardian; unmatched requests go to Academic Intelligence and the Guardian). The origin is logged in \texttt{plan\_source}.
+\item \textbf{Dispatch:} each subtask is stored in \texttt{ask\_subtasks} and emitted as \texttt{SubtaskAssigned} at depth 0.
+\item \textbf{Autonomous execution and delegation:} each arm runs its \texttt{answer\_subtask} routine; an arm that finds upcoming deadlines calls \texttt{delegate()}, which emits a new \texttt{SubtaskAssigned} directly to the Deadline Guardian at depth $+1$.
+\item \textbf{Reporting:} each arm saves its report and emits \texttt{SubtaskReported}. Delegated subtasks are persisted before the delegating arm's report, so the brain cannot finish early.
+\item \textbf{Synthesis:} when no subtask of the job is pending, the brain asks the LLM to merge the reports; if that fails, it returns the reports under per-agent headings.
+\end{enumerate}
+
+\begin{figure*}[t]
+\centering
+\figorbox{fig2_sequence.png}{0.85\textwidth}
+\caption{Sequence of a hybrid request: central planning, direct arm-to-arm delegation via the nerve ring, and final synthesis.}
+\label{fig:seq}
+\end{figure*}
+
+\section{Specialist Agents and Data Model}\label{sec:agents}
+Table~\ref{tab:agents} summarizes the agents.
+
+\begin{table*}[t]
+\caption{OctoLife Agents}
+\label{tab:agents}
+\centering
+\footnotesize
+\begin{tabular}{@{}lllp{8.2cm}@{}}
+\toprule
+\textbf{Agent} & \textbf{Role} & \textbf{LLM usage} & \textbf{Core responsibilities}\\
+\midrule
+Central Coordinator & Brain & Planning, synthesis, briefing (with fallbacks) & Query decomposition, conflict arbitration, duplicate detection, response merging.\\
+Mail Intelligence & Arm & Classification, task extraction & Parses RFC 2822 email, validates dates and quotes in code, reports the 5 latest academic/career emails; delegates to the Guardian.\\
+Internship Intelligence & Arm & None & Ingests job feeds, deduplicates listings, proposes apply tasks, returns up to 5 matching open roles; delegates to the Guardian.\\
+Academic Intelligence & Arm & Date extraction at ingestion only & Chunks syllabi (500 words, 50 overlap), answers via SQLite FTS5 BM25 with exact citations.\\
+Deadline Guardian & Reflex arc & None & UTC interval-overlap detection, overdue marking, 48\,h/2\,h reminders, 3-day pre-deadline checks.\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Mail Intelligence}
+Mail Intelligence ingests raw RFC 2822 email, strips HTML scripts and styles, and deduplicates by \texttt{Message-ID}. The email's \texttt{Date} header anchors relative expressions such as ``next Friday''. The LLM classifies each email (academic, career, administrative, promotional, unrelated) and extracts up to 10 dated tasks with verbatim evidence quotes. Deterministic code then verifies both: dates within $[-1,+730]$ days of the email receive confidence 0.9 (0.3 otherwise, for human review), and quotes not found verbatim cap confidence at 0.5. During a request, the arm reports the 5 latest academic or career emails and delegates their upcoming deadlines to the Guardian.
+
+\subsection{Internship Intelligence}
+Internship Intelligence uses no LLM. It ingests feeds through pluggable adapters, validates every record against a strict schema (logging and skipping malformed entries), and deduplicates across feeds with a hash of normalized company, title and season. Listings with future closing dates generate proposed ``Apply'' tasks. On request it returns up to 5 open listings matching the request's words, soonest closing first, and delegates their closing dates to the Guardian.
+
+\subsection{Academic Intelligence}
+Academic Intelligence splits syllabi into 500-word chunks with 50-word overlap indexed in FTS5. Query terms are quoted to prevent FTS5 syntax injection, and answers are verbatim BM25-ranked passages~\cite{robertson2009bm25} with file and chunk citations, or an explicit ``Information not found in provided materials.'' The LLM is used only at ingestion to extract dated items.
+
+\subsection{Deadline Guardian (Reflex Arc)}
+The Guardian module imports no LLM code. Each task becomes a UTC interval $[t_{\mathrm{due}}-d,\,t_{\mathrm{due}}]$; two tasks conflict if their intervals strictly overlap. Same-domain conflicts are medium severity and cross-domain conflicts (e.g., an exam overlapping an interview) are high. A 60-second loop marks overdue tasks and issues at-most-once reminders 48\,h and 2\,h before confirmed deadlines. Asked by the brain, it lists items due in the requested window (1 day for ``today'', 2 for ``tomorrow'', 30 for ``month'', default 7) and any clashes. Asked by another arm, it lists what else is due in the 3 days before each supplied deadline.
+
+\subsection{Central Coordinator (Brain)}
+Besides planning and synthesis, the coordinator arbitrates Guardian conflicts. For cross-domain clashes involving coursework it applies the student's \texttt{academic\_priority\_weight} (default 0.6; $\geq 0.5$ favours coursework), otherwise first-come, first-served. It only recommends and never moves a task itself. Identical slots in the same domain (e.g., a midterm found in both an email and a syllabus) are flagged as likely duplicates. A daily briefing is capped at 3 clash alerts and falls back to an earliest-deadline-first list.
+
+\subsection{Data Model}
+All state lives in 16 tables plus one FTS5 index: user configuration; provenance and tasks (\texttt{evidence\_sources}, \texttt{tasks}, \texttt{task\_revisions}); domain records (emails, opportunities, courses, documents, chunks); notifications; outbox and telemetry (\texttt{agent\_events}, \texttt{agent\_runs}, \texttt{dead\_letter\_events}, \texttt{audit\_events}); and orchestration state (\texttt{ask\_jobs}, \texttt{ask\_subtasks}). Every agent run logs duration, model and token counts.
+
+\section{Safety, Fault Tolerance, and Fallbacks}\label{sec:safety}
+Because the assistant reads untrusted input and relies on probabilistic models, OctoLife adds four defences:
+\begin{itemize}
+\item \textbf{Delegation depth cap:} a request can be delegated at most twice beyond the brain; an assignment that would leave no depth budget for its own report is marked failed immediately, guaranteeing termination.
+\item \textbf{Savepoint crash isolation:} each arm runs inside a SQLite savepoint; a crashing arm loses only its own writes, its subtask is recorded as failed with the error, and the other arms still contribute.
+\item \textbf{Prompt-injection containment:} arm reports quote emails and job posts, so the coordinator wraps them in \texttt{<untrusted\_external\_content>} delimiters~\cite{hines2024spotlighting} with explicit instructions to ignore embedded directives~\cite{perez2022ignore,greshake2023indirect}.
+\item \textbf{Layered fallbacks:} schema-constrained planning falls back to keyword routing, and LLM synthesis falls back to compiled reports, so a request always returns an answer.
+\end{itemize}
+The implementation is covered by 49 automated unit and integration tests (outbox delivery, idempotency, conflict detection, crash isolation, depth bounding and the end-to-end request workflow), all passing.
+
+%EVALUATION%
+
+\section{Limitations and Conclusion}\label{sec:concl}
+%LIMITATIONS%
+
+\bibliographystyle{IEEEtran}
+\begin{thebibliography}{99}
+\bibitem{wu2023autogen} Q. Wu \emph{et al.}, ``AutoGen: Enabling next-gen LLM applications via multi-agent conversation,'' \emph{arXiv preprint arXiv:2308.08155}, 2023.
+\bibitem{hong2024metagpt} S. Hong \emph{et al.}, ``MetaGPT: Meta programming for a multi-agent collaborative framework,'' in \emph{Proc. Int. Conf. Learning Representations (ICLR)}, 2024.
+\bibitem{crewai} J. Moura, ``CrewAI: Framework for orchestrating role-playing, autonomous AI agents,'' 2024. [Online]. Available: \url{https://github.com/crewAIInc/crewAI}
+\bibitem{hochner2012} B. Hochner, ``An embodied view of octopus neurobiology,'' \emph{Current Biology}, vol. 22, no. 20, pp. R887--R892, 2012.
+\bibitem{sumbre2001} G. Sumbre, Y. Gutfreund, G. Fiorito, T. Flash, and B. Hochner, ``Control of octopus arm extension by a peripheral motor program,'' \emph{Science}, vol. 293, no. 5536, pp. 1845--1848, 2001.
+\bibitem{li2023camel} G. Li, H. A. A. K. Hammoud, H. Itani, D. Khizbullin, and B. Ghanem, ``CAMEL: Communicative agents for `mind' exploration of large language model society,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2023.
+\bibitem{park2023generative} J. S. Park, J. C. O'Brien, C. J. Cai, M. R. Morris, P. Liang, and M. S. Bernstein, ``Generative agents: Interactive simulacra of human behavior,'' in \emph{Proc. ACM Symp. User Interface Software and Technology (UIST)}, 2023.
+\bibitem{wang2024survey} L. Wang \emph{et al.}, ``A survey on large language model based autonomous agents,'' \emph{Frontiers of Computer Science}, vol. 18, art. no. 186345, 2024.
+\bibitem{guo2024survey} T. Guo \emph{et al.}, ``Large language model based multi-agents: A survey of progress and challenges,'' in \emph{Proc. Int. Joint Conf. Artificial Intelligence (IJCAI)}, 2024.
+\bibitem{yao2023react} S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan, and Y. Cao, ``ReAct: Synergizing reasoning and acting in language models,'' in \emph{Proc. Int. Conf. Learning Representations (ICLR)}, 2023.
+\bibitem{schick2023toolformer} T. Schick \emph{et al.}, ``Toolformer: Language models can teach themselves to use tools,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2023.
+\bibitem{willard2023guided} B. T. Willard and R. Louf, ``Efficient guided generation for large language models,'' \emph{arXiv preprint arXiv:2307.09702}, 2023.
+\bibitem{yang2024qwen25} A. Yang \emph{et al.}, ``Qwen2.5 technical report,'' \emph{arXiv preprint arXiv:2412.15115}, 2024.
+\bibitem{robertson2009bm25} S. Robertson and H. Zaragoza, ``The probabilistic relevance framework: BM25 and beyond,'' \emph{Foundations and Trends in Information Retrieval}, vol. 3, no. 4, pp. 333--389, 2009.
+\bibitem{richardson2018} C. Richardson, \emph{Microservices Patterns: With Examples in Java}. Shelter Island, NY, USA: Manning, 2018.
+\bibitem{perez2022ignore} F. Perez and I. Ribeiro, ``Ignore previous prompt: Attack techniques for language models,'' \emph{arXiv preprint arXiv:2211.09527}, 2022.
+\bibitem{greshake2023indirect} K. Greshake, S. Abdelnabi, S. Mishra, C. Endres, T. Holz, and M. Fritz, ``Not what you've signed up for: Compromising real-world LLM-integrated applications with indirect prompt injection,'' in \emph{Proc. ACM Workshop on Artificial Intelligence and Security (AISec)}, 2023.
+\bibitem{hines2024spotlighting} K. Hines, G. Lopez, M. Hall, F. Zarfati, Y. Zunger, and E. Kiciman, ``Defending against indirect prompt injection attacks with spotlighting,'' \emph{arXiv preprint arXiv:2403.14720}, 2024.
+\bibitem{liu2024agentbench} X. Liu \emph{et al.}, ``AgentBench: Evaluating LLMs as agents,'' in \emph{Proc. Int. Conf. Learning Representations (ICLR)}, 2024.
+\bibitem{cemri2025fail} M. Cemri \emph{et al.}, ``Why do multi-agent LLM systems fail?,'' \emph{arXiv preprint arXiv:2503.13657}, 2025.
+\end{thebibliography}
+
+\end{document}

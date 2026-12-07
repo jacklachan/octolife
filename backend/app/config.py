@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen2.5:1.5b"
     ollama_timeout: float = 120  # seconds; small models on CPU are slow
     ollama_num_gpu: int | None = None  # 0 forces CPU-only; unset lets Ollama decide
+    ollama_max_tokens: int = 1024  # longest reply a model may write
     user_email: str = "student@localhost"
     user_name: str = "Student"
     user_timezone: str = "UTC"
