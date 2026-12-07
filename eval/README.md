@@ -30,7 +30,7 @@ ollama pull qwen2.5:7b
 | C | OctoLife hybrid | Brain plus the nerve ring. |
 | D | Hybrid, verbatim merge | Same as C, but the brain returns the arms' reports as they are instead of asking the LLM to rewrite them. |
 
-Backends: `rules` (no model: keyword planner, compiled reports) and `qwen2.5:0.5b`, `qwen2.5:1.5b`, `qwen2.5:7b`
+Backends: `rules` (no model: keyword planner, compiled reports), `qwen2.5:0.5b`, `qwen2.5:1.5b`, `qwen2.5:7b` and `llama3.2:3b`
 through Ollama at temperature 0.
 
 ## Metrics
@@ -56,3 +56,6 @@ jobs through two arms that always delegate back to each other.
 - One record (`qwen2.5:7b`, A, `m01`) ran across a laptop sleep and showed a latency of about 29,650 s. It was
   re-run on a fresh copy of the seed database (6.1 s, correct both times) and replaced in `exp12.jsonl`.
 - Topology D and its injection test were added after the first A/B/C run and appended to the same files.
+- `llama3.2:3b` (second model family) was added later with
+  `python eval/run.py --exp 12 --no-fresh --backends-no-rules --models llama3.2:3b`; its injection test was appended to `exp3.jsonl`.
+- `stats.py` reproduces the confidence intervals, McNemar tests, fact-loss counts and answer lengths used in the paper.

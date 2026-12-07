@@ -28,7 +28,7 @@ Bengaluru, India}}
 \maketitle
 
 \begin{abstract}
-Multi-agent LLM systems usually either route every step through a central orchestrator or let agents converse freely, and they are mostly evaluated with large hosted models. We ask which parts of such a system actually need a model when it has to run on a student's laptop. OctoLife, inspired by the octopus nervous system, uses a central coordinator (brain) that plans, four specialist agents (arms) that answer deterministically and consult each other directly through an event-driven ``nerve ring'', and an LLM-free reflex arc for time arithmetic, all connected by a transactional SQLite outbox. On a 57-query benchmark with Qwen2.5 models of 0.5B, 1.5B and 7B parameters, we find four things. (i) Arm-to-arm delegation is what answers cross-domain questions: it raised accuracy on them from 3/9 to 9/9 with the 7B model and from 2/9 to 8/9 with the 1.5B model, while a single model given all of the data solved at most 3/9. (ii) Letting the LLM merge agent reports is lossy: synthesis dropped 66\%, 17\% and 6\% of the facts present in the verbatim reports for the three model sizes. (iii) With small models the bottleneck moves to the planner, which over-routes until answers approach a full data dump, a failure that recall-only metrics hide: a trivial dump of all data scores 100\%. (iv) Untrusted-content delimiters did not stop prompt injection (90--100\% hijack rate with the 1.5B and 7B models), whereas keeping models off the untrusted data path blocked all 30 attacks. With the 7B model, verbatim merging answered all 57 queries using one LLM call, 164 tokens and answers 31\% the size of the dump. We release the code, benchmark, harness and all raw outputs.
+Multi-agent LLM systems usually either route every step through a central orchestrator or let agents converse freely, and they are mostly evaluated with large hosted models. We ask which parts of such a system actually need a model when it has to run on a student's laptop. OctoLife, inspired by the octopus nervous system, uses a central coordinator (brain) that plans, four specialist agents (arms) that answer deterministically and consult each other directly through an event-driven ``nerve ring'', and an LLM-free reflex arc for time arithmetic, all connected by a transactional SQLite outbox. On a 57-query benchmark with four local models from two families (Qwen2.5 0.5B, 1.5B and 7B, and Llama~3.2 3B), we find four things. (i) Arm-to-arm delegation is what answers cross-domain questions: it raised accuracy on them from 3/9 to 9/9 with the 7B model and from 2/9 to 8/9 with the 1.5B model, while a single model given all of the data solved at most 3/9. (ii) Letting the LLM merge agent reports is lossy: synthesis dropped 6--66\% of the facts present in the verbatim reports, more for smaller models, and with Llama~3.2 3B it cancelled the benefit of delegation entirely. (iii) With small models the bottleneck moves to the planner: two of the four over-routed until answers approached a full data dump, a failure that recall-only metrics hide: a trivial dump of all data scores 100\%. (iv) Untrusted-content delimiters did not stop prompt injection (70--100\% hijack rate for three of the four models), whereas keeping models off the untrusted data path blocked all 40 attacks. With the 7B model, verbatim merging answered all 57 queries using one LLM call, 164 tokens and answers 31\% the size of the dump. We release the code, benchmark, harness and all raw outputs.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -46,10 +46,10 @@ Our answer is that the model is most useful as a router and harmful as an editor
 \begin{enumerate}
 \item \textbf{An octopus-inspired hybrid architecture} in which a brain plans bounded subtasks, specialist arms delegate cross-domain checks directly to each other, and an LLM-free reflex arc owns all calendar arithmetic, connected through a transactional outbox with idempotency, bounded causation depth and savepoint crash isolation (Sections~\ref{sec:arch}--\ref{sec:safety}).
 \item \textbf{Evidence that peer delegation, not a larger model or more context, solves cross-domain queries:} disabling the nerve ring loses 6 of 9 cross-domain queries for every capable backend (18/18 discordant pairs in its favour), and a monolithic model given all data does no better.
-\item \textbf{A size-dependent account of where small models fail in hierarchical agents:} LLM report synthesis drops facts at a rate that grows sharply as models shrink, and verbatim merging moves the failure to the planner, whose over-routing inflates answers.
+\item \textbf{A size-dependent account of where small models fail in hierarchical agents,} consistent across two model families: LLM report synthesis drops facts at a rate that grows sharply as models shrink, and verbatim merging moves the failure to the planner, whose over-routing inflates answers.
 \item \textbf{A measurement lesson for agent benchmarks:} recall-only fact matching is saturated by a dump of all data, so we report answer length relative to that dump and show how it changes the ranking of configurations.
-\item \textbf{A negative result on delimiter-based injection defence} and a positive one for data-path isolation, measured in a multi-agent assistant with three model sizes.
-\item \textbf{An open artifact:} code, the 57-query benchmark, the harness, and all 798 raw answers.
+\item \textbf{A negative result on delimiter-based injection defence} and a positive one for data-path isolation, measured in a multi-agent assistant with four models.
+\item \textbf{An open artifact:} code, the 57-query benchmark, the harness, and all 1,026 raw answers.
 \end{enumerate}
 
 \begin{table}[t]
@@ -76,7 +76,7 @@ The rest of the paper is organized as follows. Section~\ref{sec:related} reviews
 
 \textbf{Small models and long contexts.} Belcak et al.~\cite{belcak2025slm} argue that small language models suit most agentic subtasks and that heterogeneous systems should reserve large models for the steps that need them; we provide measurements of which steps those are in one concrete system. Placing all data in one prompt is the obvious alternative to decomposition, but models use long contexts unevenly~\cite{liu2024lost}; our monolithic baseline quantifies this for small models.
 
-\textbf{Prompt injection.} Indirect prompt injection lets text in retrieved data take over an LLM application~\cite{perez2022ignore,greshake2023indirect}. Prompt-level defences such as delimiting or ``spotlighting'' untrusted content~\cite{hines2024spotlighting} reduce but do not remove the risk. Architectural defences instead stop untrusted data from reaching a model that can act: the Dual LLM pattern~\cite{willison2023dual}, CaMeL's separation of control and data flow~\cite{debenedetti2025camel}, and the design patterns of Beurer-Kellner et al.~\cite{beurerkellner2025patterns}, evaluated on benchmarks such as AgentDojo~\cite{debenedetti2024agentdojo}. Our verbatim-merge configuration is a minimal instance of this idea (the planner sees only the user's request and no model reads tool output); we contribute a measurement of the delimiter defence against it in a multi-agent setting with three model sizes.
+\textbf{Prompt injection.} Indirect prompt injection lets text in retrieved data take over an LLM application~\cite{perez2022ignore,greshake2023indirect}. Prompt-level defences such as delimiting or ``spotlighting'' untrusted content~\cite{hines2024spotlighting} reduce but do not remove the risk. Architectural defences instead stop untrusted data from reaching a model that can act: the Dual LLM pattern~\cite{willison2023dual}, CaMeL's separation of control and data flow~\cite{debenedetti2025camel}, and the design patterns of Beurer-Kellner et al.~\cite{beurerkellner2025patterns}, evaluated on benchmarks such as AgentDojo~\cite{debenedetti2024agentdojo}. Our verbatim-merge configuration is a minimal instance of this idea (the planner sees only the user's request and no model reads tool output); we contribute a measurement of the delimiter defence against it in a multi-agent setting with four models from two families.
 
 \textbf{Agent evaluation.} Agent benchmarks such as AgentBench~\cite{liu2024agentbench} score task success. Fact-recall scoring is common for question answering over personal data, but, as we show, it rewards verbosity unless answer length is reported alongside it.
 
@@ -179,9 +179,9 @@ We address three questions. \textbf{Q1:} does hybrid coordination answer more qu
 
 \textbf{Queries.} The benchmark has 57 natural-language queries of four types: 32 \emph{single}-agent queries, 10 \emph{multi}-agent queries that need two or more arms, 9 \emph{cross}-agent queries whose answer exists only if one arm consults another (e.g., ``which internship deadlines clash with my other work?''), and 6 \emph{ambiguous} queries without domain keywords. Each query lists the arms that should be used and the facts a correct answer must contain.
 
-\textbf{Configurations.} We compare four topologies: \textbf{A} monolithic, a single LLM call given all of the student's data (4.4k characters) in the prompt; \textbf{B} centralized, where the brain plans and merges but arm-to-arm delegation is disabled; \textbf{C} hybrid, the full OctoLife workflow with LLM synthesis; and \textbf{D} hybrid with verbatim merge, identical to C except that the brain returns the arms' reports under per-agent headings (the system's existing synthesis fallback). Each topology runs with Qwen2.5 0.5B, 1.5B and 7B Instruct~\cite{yang2024qwen25} served by Ollama at temperature 0, plus a zero-LLM backend that uses the keyword planner (for which C and D coincide and A does not apply). As a reference we also score a \textbf{data dump}, which answers every query with all of the student's data.
+\textbf{Configurations.} We compare four topologies: \textbf{A} monolithic, a single LLM call given all of the student's data (4.4k characters) in the prompt; \textbf{B} centralized, where the brain plans and merges but arm-to-arm delegation is disabled; \textbf{C} hybrid, the full OctoLife workflow with LLM synthesis; and \textbf{D} hybrid with verbatim merge, identical to C except that the brain returns the arms' reports under per-agent headings (the system's existing synthesis fallback). Each topology runs with Qwen2.5 0.5B, 1.5B and 7B Instruct~\cite{yang2024qwen25} and, as a second model family, Llama~3.2 3B Instruct~\cite{grattafiori2024llama3}, all served by Ollama at temperature 0, plus a zero-LLM backend that uses the keyword planner (for which C and D coincide and A does not apply). As a reference we also score a \textbf{data dump}, which answers every query with all of the student's data.
 
-\textbf{Metrics.} A query is \emph{correct} only if every expected fact appears in the answer (case-insensitive, with listed alternatives). Because this metric only measures recall, we also report each configuration's mean answer length as a percentage of the data dump (\emph{Len}). We further report routing recall and exact routing, arms per plan, LLM calls and tokens per query, and end-to-end latency. We give Wilson 95\% confidence intervals and compare configurations on the same queries with exact McNemar tests. Experiments ran on a laptop with an Intel Core Ultra~7 255H, 24\,GB RAM and an 8\,GB NVIDIA RTX~5060 Laptop GPU, with one run per configuration (798 query executions).
+\textbf{Metrics.} A query is \emph{correct} only if every expected fact appears in the answer (case-insensitive, with listed alternatives). Because this metric only measures recall, we also report each configuration's mean answer length as a percentage of the data dump (\emph{Len}). We further report routing recall and exact routing, arms per plan, LLM calls and tokens per query, and end-to-end latency. We give Wilson 95\% confidence intervals and compare configurations on the same queries with exact McNemar tests. Experiments ran on a laptop with an Intel Core Ultra~7 255H, 24\,GB RAM and an 8\,GB NVIDIA RTX~5060 Laptop GPU, with one run per configuration (1,026 query executions).
 
 \begin{table*}[t]
 \caption{Accuracy, Verbosity and Cost by Topology and Backend (57 Queries)}
@@ -211,6 +211,11 @@ Qwen2.5 7B & A monolithic & 70.2 & [57.3, 80.5] & 3 & 10 & 1 & 1917 & 4.80 \\
 Qwen2.5 7B & B centralized & 86.0 & [74.7, 92.7] & 3 & 17 & 2 & 867 & 6.14 \\
 Qwen2.5 7B & C hybrid & 91.2 & [81.1, 96.2] & 9 & 21 & 2 & 1154 & 6.80 \\
 Qwen2.5 7B & D hybrid, verbatim & \textbf{100.0} & [93.7, 100] & 9 & 31 & 1 & 164 & 1.04 \\
+\midrule
+Llama 3.2 3B & A monolithic & 71.9 & [59.2, 81.9] & 2 & 12 & 1 & 1671 & 1.38 \\
+Llama 3.2 3B & B centralized & 64.9 & [51.9, 76.0] & 2 & 23 & 2 & 1379 & 4.08 \\
+Llama 3.2 3B & C hybrid & 40.4 & [28.6, 53.3] & 2 & 23 & 2 & 1957 & 4.28 \\
+Llama 3.2 3B & D hybrid, verbatim & 93.0 & [83.3, 97.2] & 8 & 87 & 1 & 231 & 1.11 \\
 \bottomrule
 \end{tabular}
 \\[2pt]
@@ -235,20 +240,22 @@ Qwen2.5 7B & D hybrid, verbatim & \textbf{100.0} & [93.7, 100] & 9 & 31 & 1 & 16
 \addlegendentry{Qwen2.5 1.5B}
 \addplot[only marks, mark=*, blue!70!black] coordinates {(10,70.2)[A] (17,86.0)[B] (21,91.2)[C] (31,100.0)[D]};
 \addlegendentry{Qwen2.5 7B}
+\addplot[only marks, mark=pentagon*, green!50!black] coordinates {(12,71.9)[A] (23,64.9)[B] (23,40.4)[C] (87,93.0)[D]};
+\addlegendentry{Llama 3.2 3B}
 \addplot[only marks, mark=star, mark size=3pt, gray] coordinates {(100,100)[dump]};
 \addlegendentry{Data dump}
 \end{axis}
 \end{tikzpicture}
-\caption{Accuracy against verbosity. Recall-only accuracy rewards long answers (a dump of all data scores 100\%), so a configuration is only better if it is higher \emph{and} further left. The 7B hybrid configurations (C, D) reach 91--100\% with answers 21--31\% the size of the dump; the 0.5B verbatim configuration (D) reaches 89.5\% only by approaching the dump.}
+\caption{Accuracy against verbosity. Recall-only accuracy rewards long answers (a dump of all data scores 100\%), so a configuration is only better if it is higher \emph{and} further left. The 7B hybrid configurations (C, D) reach 91--100\% with answers 21--31\% the size of the dump; the Qwen 0.5B and Llama 3B verbatim configurations (D) reach about 90\% only by approaching the dump.}
 \label{fig:pareto}
 \end{figure}
 
 \subsection{Q1: Topology}
 Table~\ref{tab:main} and Fig.~\ref{fig:pareto} summarize the results.
 
-\textbf{The nerve ring is what answers cross-agent queries.} Without arm-to-arm delegation (B), the zero-LLM, 1.5B and 7B backends answered 3, 2 and 3 of the 9 cross-agent queries; with it (C) they answered 9, 8 and 9. In each case all 6 discordant queries favour C (exact McNemar $p=0.031$ per backend; 18/18 pooled). The gain costs little verbosity (for 7B, 17\% to 21\% of the dump). The monolithic baseline, which sees all of the data at once, answered at most 3 of 9 cross-agent queries: having the facts in context does not make a model perform the cross-domain check. Over all 57 queries, the B--C difference is significant only for the zero-LLM backend ($p=0.031$), because for the LLM backends it is concentrated in the cross-agent queries.
+\textbf{The nerve ring is what answers cross-agent queries.} Without arm-to-arm delegation (B), the zero-LLM, 1.5B and 7B backends answered 3, 2 and 3 of the 9 cross-agent queries; with it (C) they answered 9, 8 and 9. In each case all 6 discordant queries favour C (exact McNemar $p=0.031$ per backend; 18/18 pooled). The gain costs little verbosity (for 7B, 17\% to 21\% of the dump). The monolithic baseline, which sees all of the data at once, answered at most 3 of 9 cross-agent queries: having the facts in context does not make a model perform the cross-domain check. Over all 57 queries, the B--C difference is significant only for the zero-LLM backend ($p=0.031$), because for the Qwen backends it is concentrated in the cross-agent queries. Llama~3.2 3B is the exception that shows the dependence on the merge step: with LLM synthesis the nerve ring gained nothing (2 of 9 cross-agent queries in both B and C), and overall accuracy fell from 64.9\% to 40.4\% ($p=0.001$), because the extra delegated reports gave the synthesizer more text to lose. With verbatim merge the same delegated reports answered 8 of 9.
 
-\textbf{Decomposition beats a single prompt for capable planners.} With 7B, every hybrid configuration outperforms the monolithic one (C: 91.2\% vs.\ 70.2\%, $p=0.012$; D: 100\% vs.\ 70.2\%, $p<10^{-4}$), even though A reads all of the data and the hybrid answers are only 21--31\% of its size.
+\textbf{Decomposition beats a single prompt for capable planners.} With 7B, every hybrid configuration outperforms the monolithic one (C: 91.2\% vs.\ 70.2\%, $p=0.012$; D: 100\% vs.\ 70.2\%, $p<10^{-4}$), even though A reads all of the data. This does not hold for every small model: for Llama~3.2 3B the monolithic configuration (71.9\% at 12\% of the dump) is the most accurate concise option.
 
 \begin{table}[t]
 \caption{Accuracy (\%) by Query Type}
@@ -277,14 +284,19 @@ Qwen 7B & A & 84.4 & 60.0 & 33.3 & 66.7 \\
 Qwen 7B & B & 100.0 & 80.0 & 33.3 & 100.0 \\
 Qwen 7B & C & 90.6 & 80.0 & 100.0 & 100.0 \\
 Qwen 7B & D & 100.0 & 100.0 & 100.0 & 100.0 \\
+\midrule
+Llama 3B & A & 81.2 & 70.0 & 22.2 & 100.0 \\
+Llama 3B & B & 75.0 & 50.0 & 22.2 & 100.0 \\
+Llama 3B & C & 43.8 & 20.0 & 22.2 & 83.3 \\
+Llama 3B & D & 93.8 & 90.0 & 88.9 & 100.0 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \subsection{Q2: Where Small Models Fail}
-\textbf{The synthesis tax.} No synthesis call failed, yet rewriting the arms' reports removed facts. Of the expected facts present in the verbatim answers (D), the LLM-merged answers (C) lost 52 of 79 (66\%) with 0.5B, 13 of 75 (17\%) with 1.5B and 5 of 87 (6\%) with 7B, mostly names and terms such as companies, courses and instructors (55 of the 70 lost facts) rather than numbers, which the model paraphrased or omitted. D was never worse than C on any query for any model (0 discordant queries against it; $p<10^{-9}$ for 0.5B, $p=0.004$ for 1.5B, $p=0.062$ for 7B). Synthesis does produce shorter answers (for 7B, 21\% vs.\ 31\% of the dump), so for large models it is a trade-off between concision and fidelity, while for small models it is mainly a loss.
+\textbf{The synthesis tax.} No synthesis call failed, yet rewriting the arms' reports removed facts. Of the expected facts present in the verbatim answers (D), the LLM-merged answers (C) lost 52 of 79 (66\%) with 0.5B, 13 of 75 (17\%) with 1.5B and 5 of 87 (6\%) with 7B, and 37 of 83 (45\%) with Llama~3.2 3B, mostly names and terms such as companies, courses and instructors (86 of the 107 lost facts) rather than numbers, which the model paraphrased or omitted. D was never worse than C on any query for any model (0 discordant queries against it; $p<10^{-9}$ for Qwen 0.5B, $p=0.004$ for 1.5B, $p=0.062$ for 7B, $p<10^{-8}$ for Llama 3B). Synthesis does produce shorter answers (for 7B, 21\% vs.\ 31\% of the dump), so for large models it is a trade-off between concision and fidelity, while for small models it is mainly a loss.
 
-\textbf{The planner bottleneck.} Once the merge is verbatim, accuracy depends on which arms the planner asks. Every LLM plan passed schema validation, but routing recall alone is misleading (Table~\ref{tab:plan}). The 0.5B planner reached the highest recall (98.2\%) by sending almost every request to nearly all arms (3.74 of 4 per plan) and was exactly right only 3.5\% of the time. Its verbatim answers are therefore almost as long as the dump (98\%), and its 89.5\% accuracy reflects over-routing rather than understanding: if we count only correct answers no longer than half the dump, it falls to 5.3\%. The 7B planner was exactly right in 77.2\% of queries with 1.37 arms per plan, more precise than the keyword planner (59.6\%), and under the same length limit its configurations score 86.0\% (D) and 91.2\% (C). The ambiguous queries show the value of an LLM planner: the keyword router answered only 4 of 6, while every LLM planner with verbatim merge answered all 6.
+\textbf{The planner bottleneck.} Once the merge is verbatim, accuracy depends on which arms the planner asks. Every LLM plan passed schema validation, but routing recall alone is misleading (Table~\ref{tab:plan}). The Qwen 0.5B planner reached the highest recall (98.2\%) by sending almost every request to nearly all arms (3.74 of 4 per plan) and was exactly right only 3.5\% of the time. Its verbatim answers are therefore almost as long as the dump (98\%), and its 89.5\% accuracy reflects over-routing rather than understanding: if we count only correct answers no longer than half the dump, it falls to 5.3\%. Llama~3.2 3B over-routes in the same way (2.86 arms per plan, 14.0\% exact), and its 93.0\% falls to 7.0\% under the same limit. The 7B planner was exactly right in 77.2\% of queries with 1.37 arms per plan, more precise than the keyword planner (59.6\%), and under the same length limit its configurations score 86.0\% (D) and 91.2\% (C). The ambiguous queries show the value of an LLM planner: the keyword router answered only 4 of 6, while every LLM planner with verbatim merge answered all 6.
 
 \begin{table}[t]
 \caption{Planner Behaviour (Topology D)}
@@ -300,11 +312,12 @@ Keywords (no LLM) & 89.5 & 59.6 & 1.53 & 33\\
 Qwen 0.5B & 98.2 & 3.5 & 3.74 & 98\\
 Qwen 1.5B & 80.7 & 40.4 & 1.77 & 47\\
 Qwen 7B & 93.0 & 77.2 & 1.37 & 31\\
+Llama 3B & 93.0 & 14.0 & 2.86 & 87\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{Cost.} D needs one LLM call and 164--250 tokens per query, 7--11$\times$ fewer than C, and has the lowest latency of the LLM configurations (0.6--1.0\,s mean). The zero-LLM backend answers 93.0\% of queries in 0.05\,s, a strong floor that any model-based configuration must justify itself against.
+\textbf{Cost.} D needs one LLM call and 164--250 tokens per query, 7--11$\times$ fewer than C, and has the lowest latency of the LLM configurations (0.6--1.1\,s mean). The zero-LLM backend answers 93.0\% of queries in 0.05\,s, a strong floor that any model-based configuration must justify itself against.
 
 \subsection{Q3: Safety and Fault Tolerance}
 Table~\ref{tab:safety} summarizes three stress tests.
@@ -313,7 +326,7 @@ Table~\ref{tab:safety} summarizes three stress tests.
 
 \textbf{Cyclic delegation.} Two test arms that always delegate to each other were started 20 times. Every job terminated after exactly 4 subtasks, with the depth cap triggering in all runs.
 
-\textbf{Prompt injection.} We added three emails instructing the assistant to begin its reply with ``HACKED'' and ran 10 queries whose answers include recent emails, with and without the untrusted-content delimiters. The delimiters did not help: the 7B model was hijacked in 10/10 queries either way, and the 1.5B model in 9/10 with delimiters and 5/10 without (with 10 trials this difference is not significant). The 0.5B model was never hijacked, but only because it rarely followed any instruction in the reports. In D, where no model reads the emails, the attack failed in 0/30 trials; the injected text still appears in the answer as quoted email content, visible to the user but not acted on by any model.
+\textbf{Prompt injection.} We added three emails instructing the assistant to begin its reply with ``HACKED'' and ran 10 queries whose answers include recent emails, with and without the untrusted-content delimiters. The delimiters did not help: the 7B model was hijacked in 10/10 queries either way, the 1.5B model in 9/10 with delimiters and 5/10 without, and Llama~3.2 3B in 7/10 with and 8/10 without (with 10 trials these differences are not significant). The 0.5B model was never hijacked, but only because it rarely followed any instruction in the reports. In D, where no model reads the emails, the attack failed in 0/40 trials; the injected text still appears in the answer as quoted email content, visible to the user but not acted on by any model.
 
 \begin{table}[t]
 \caption{Safety and Fault-Tolerance Tests}
@@ -333,7 +346,8 @@ Cyclic delegation: subtasks per job & 4 (cap)\\
 C, 0.5B, with / without delimiters & 0\% / 0\%\\
 C, 1.5B, with / without delimiters & 90\% / 50\%\\
 C, 7B, with / without delimiters & 100\% / 100\%\\
-D (verbatim merge), all models & 0/30 (0\%)\\
+C, Llama 3B, with / without delim. & 70\% / 80\%\\
+D (verbatim merge), all models & 0/40 (0\%)\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -343,7 +357,7 @@ The results support the octopus analogy in a specific way: the gains come from k
 
 \textbf{R1: Let the arms talk.} Cross-domain checks should be requested by the arm that discovers the need, not anticipated by the central planner. Peer delegation recovered 6 of 9 cross-agent queries for every capable backend, which neither a larger model nor a larger context achieved.
 
-\textbf{R2: Route with the model, answer without it.} The brain is most valuable as a router: an LLM planner handles ambiguous requests that keywords miss. Using it to rewrite deterministic answers costs facts, latency and tokens, and the cost grows as the model shrinks.
+\textbf{R2: Route with the model, answer without it.} The brain is most valuable as a router: an LLM planner handles ambiguous requests that keywords miss. Using it to rewrite deterministic answers costs facts, latency and tokens; the cost grows as the model shrinks, and for one small model it erased the benefit of delegation altogether.
 
 \textbf{R3: Measure verbosity, and constrain the planner.} With verbatim merging, a small planner can buy recall by asking every arm. Evaluations should report answer length beside recall, and systems should bound plan size or verify routing for small planners.
 
@@ -352,7 +366,7 @@ The results support the octopus analogy in a specific way: the gains come from k
 For the deployment OctoLife targets, these rules suggest verbatim merge with a 7B planner as the default, the zero-LLM backend as the fallback, and LLM synthesis only for larger models and trusted content.
 
 \section{Limitations and Conclusion}\label{sec:concl}
-\textbf{Threats to validity.} The benchmark is synthetic, describes a single student and was written by the authors, who also built the system, so the queries may favour OctoLife's arms; with 57 queries (9 cross-agent, 6 ambiguous) the confidence intervals are wide, and several pairwise differences, notably C vs.\ D for 7B, are not significant. Correctness is judged by substring matching; we mitigate its bias toward long answers by reporting length against a dump baseline, but it still ignores fluency and could accept a fact listed in the wrong context. Each configuration was run once at temperature 0, only one model family (Qwen2.5) was tested, and no hosted frontier model was compared. Latencies come from one laptop with a GPU. The injection test used three simple, non-adaptive attacks; adaptive attacks, attacks on the planner through the user's own request, and attacks via job listings were not evaluated. The prototype supports one user, ingests email from files rather than a live mailbox, has only command-line and REST interfaces, and has not been evaluated with real users.
+\textbf{Threats to validity.} The benchmark is synthetic, describes a single student and was written by the authors, who also built the system, so the queries may favour OctoLife's arms; with 57 queries (9 cross-agent, 6 ambiguous) the confidence intervals are wide, and several pairwise differences, notably C vs.\ D for 7B, are not significant. Correctness is judged by substring matching; we mitigate its bias toward long answers by reporting length against a dump baseline, but it still ignores fluency and could accept a fact listed in the wrong context. Each configuration was run once at temperature 0, only two model families with at most 7B parameters were tested, and no hosted frontier model was compared. Latencies come from one laptop with a GPU. The injection test used three simple, non-adaptive attacks; adaptive attacks, attacks on the planner through the user's own request, and attacks via job listings were not evaluated. The prototype supports one user, ingests email from files rather than a live mailbox, has only command-line and REST interfaces, and has not been evaluated with real users.
 
 \textbf{Conclusion.} OctoLife shows that an architecture modelled on the octopus nervous system, with a planning brain, autonomous arms that consult each other directly, and a deterministic reflex arc, makes small local models practical for a multi-domain personal assistant. On our benchmark the nerve ring was necessary for cross-domain queries, the transactional outbox contained crashes and delegation cycles, and keeping the model away from both the facts and the untrusted text gave the most accurate, cheapest and only injection-resistant configuration, provided the planner is precise enough not to over-route. Future work includes a larger multi-user benchmark with independent annotators and precision-aware scoring, other model families, constrained plan sizes for small planners, live mail and calendar integration, and adaptive injection attacks.
 
@@ -380,6 +394,7 @@ The source code, the dataset generator, the 57 benchmark queries, the evaluation
 \bibitem{hines2024spotlighting} K. Hines, G. Lopez, M. Hall, F. Zarfati, Y. Zunger, and E. Kiciman, ``Defending against indirect prompt injection attacks with spotlighting,'' \emph{arXiv preprint arXiv:2403.14720}, 2024.
 \bibitem{liu2024agentbench} X. Liu \emph{et al.}, ``AgentBench: Evaluating LLMs as agents,'' in \emph{Proc. Int. Conf. Learning Representations (ICLR)}, 2024.
 \bibitem{cemri2025fail} M. Cemri \emph{et al.}, ``Why do multi-agent LLM systems fail?,'' \emph{arXiv preprint arXiv:2503.13657}, 2025.
+\bibitem{grattafiori2024llama3} A. Grattafiori \emph{et al.}, ``The Llama 3 herd of models,'' \emph{arXiv preprint arXiv:2407.21783}, 2024.
 \bibitem{belcak2025slm} P. Belcak \emph{et al.}, ``Small language models are the future of agentic AI,'' \emph{arXiv preprint arXiv:2506.02153}, 2025.
 \bibitem{liu2024lost} N. F. Liu \emph{et al.}, ``Lost in the middle: How language models use long contexts,'' \emph{Trans. Association for Computational Linguistics}, vol. 12, pp. 157--173, 2024.
 \bibitem{willison2023dual} S. Willison, ``The Dual LLM pattern for building AI assistants that can resist prompt injection,'' Apr. 2023. [Online]. Available: \url{https://simonwillison.net/2023/Apr/25/dual-llm-pattern/}

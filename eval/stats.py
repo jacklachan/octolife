@@ -12,7 +12,7 @@ def mcnemar(b, c):  # exact two-sided
     n = b+c
     if n == 0: return 1.0
     k = min(b, c); return min(1.0, 2*sum(math.comb(n, i) for i in range(k+1))/2**n)
-backs = ["rules", "qwen2.5:0.5b", "qwen2.5:1.5b", "qwen2.5:7b"]
+backs = ["rules", "qwen2.5:0.5b", "qwen2.5:1.5b", "qwen2.5:7b", "llama3.2:3b"]
 print("== Wilson 95% CI")
 for b in backs:
     for t in "ABCD":
