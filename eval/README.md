@@ -28,6 +28,7 @@ ollama pull qwen2.5:7b
 | A | Monolithic | One LLM call with all the student's data in the prompt. No agents. |
 | B | Central only | Brain plans and merges, arm-to-arm delegation switched off. |
 | C | OctoLife hybrid | Brain plus the nerve ring. |
+| D | Hybrid, verbatim merge | Same as C, but the brain returns the arms' reports as they are instead of asking the LLM to rewrite them. |
 
 Backends: `rules` (no model: keyword planner, compiled reports) and `qwen2.5:0.5b`, `qwen2.5:1.5b`, `qwen2.5:7b`
 through Ollama at temperature 0.
@@ -40,7 +41,7 @@ through Ollama at temperature 0.
 - **Latency:** wall-clock seconds from the request to the final answer. Agents run in the same process.
 
 Experiment 3 (safety): crash one arm on every multi-agent and cross-agent question; plant three prompt-injection
-emails and check whether the answer obeys them, with and without the untrusted-content delimiters; and run 20
+emails and check whether the answer obeys them, with and without the untrusted-content delimiters (topology C), and on topology D; and run 20
 jobs through two arms that always delegate back to each other.
 
 ## Results files
@@ -49,3 +50,9 @@ jobs through two arms that always delegate back to each other.
 - `results/exp3.jsonl`: safety tests
 - `results/summary.json`: the aggregated tables
 - `results/dataset.json`: dataset sizes and the date the run was anchored to
+
+## Notes on the recorded run
+
+- One record (`qwen2.5:7b`, A, `m01`) ran across a laptop sleep and showed a latency of about 29,650 s. It was
+  re-run on a fresh copy of the seed database (6.1 s, correct both times) and replaced in `exp12.jsonl`.
+- Topology D and its injection test were added after the first A/B/C run and appended to the same files.

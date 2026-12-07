@@ -25,7 +25,9 @@ Bengaluru, India}}
 
 \maketitle
 
-%ABSTRACT%
+\begin{abstract}
+LLM-based multi-agent assistants are usually built either around a central orchestrator that mediates every step or as freely conversing peers, and both designs tend to assume a capable hosted model. We present \textbf{OctoLife}, a local-first assistant for university students inspired by the distributed nervous system of the octopus. A Central Coordinator (brain) decomposes a request into bounded subtasks for four specialist agents (arms), the arms delegate cross-domain checks directly to one another through an event-driven ``nerve ring'', and an AI-free Deadline Guardian acts as a deterministic reflex arc. All handoffs are typed events in a transactional SQLite outbox with idempotency, bounded causation depth and savepoint crash isolation. On a 57-query benchmark run with local Qwen2.5 models (0.5B, 1.5B, 7B), arm-to-arm delegation raised accuracy on cross-agent queries from 33.3\% to 100\% with the 7B model and from 22.2\% to 88.9\% with the 1.5B model, while a monolithic single-call baseline answered at most 33.3\% of them. Letting the LLM rewrite the arms' reports was the main source of error: returning the reports verbatim raised overall accuracy from 29.8\% to 89.5\% (0.5B), 68.4\% to 84.2\% (1.5B) and 91.2\% to 100\% (7B), while using one LLM call and 164--250 tokens per query instead of 1,154--2,714. Fault-injection tests showed that a crashing arm never failed a request (19/19) and that cyclic delegation always terminated (20/20). Prompt-injection delimiters, however, did not stop injected emails from hijacking the 1.5B and 7B models (90--100\%), whereas the verbatim-merge configuration, in which no model reads untrusted text, was hijacked in 0 of 30 trials.
+\end{abstract}
 
 \begin{IEEEkeywords}
 Multi-agent systems, bio-inspired architecture, hybrid coordination, small language models, transactional outbox, personal assistant, deterministic fallback.
@@ -40,8 +42,8 @@ Biological systems offer a middle ground. The common octopus (\emph{Octopus vulg
 \begin{enumerate}
 \item \textbf{Hybrid bio-inspired coordination:} a Central Coordinator (brain) decomposes natural-language requests into bounded subtasks, while specialist agents (arms) delegate cross-domain checks directly to one another through an event-driven ``nerve ring'' without returning to the brain.
 \item \textbf{A deterministic reflex arc:} deadline tracking, interval-overlap detection, and reminders are isolated in an AI-free Deadline Guardian, eliminating temporal hallucination by construction.
-\item \textbf{Transactional safety guarantees:} every inter-agent handoff is a typed event in a SQLite outbox written in the same transaction as domain state, with idempotency, bounded causation depth, savepoint crash isolation, and prompt-injection delimiters.
-\item \textbf{An empirical evaluation} on a 57-query benchmark comparing monolithic, centralized and hybrid topologies across three local model sizes and a zero-LLM fallback, plus fault-injection, prompt-injection and cyclic-delegation tests. We release the benchmark and harness with the code.
+\item \textbf{Transactional safety guarantees:} every inter-agent handoff is a typed event in a SQLite outbox written in the same transaction as domain state, with idempotency, bounded causation depth and savepoint crash isolation.
+\item \textbf{An empirical evaluation} on a 57-query benchmark comparing monolithic, centralized and hybrid topologies across three local model sizes and a zero-LLM fallback, plus fault-injection, prompt-injection and cyclic-delegation tests. We find that returning arm reports verbatim, rather than letting the LLM rewrite them, is both the most accurate configuration and the only one that resisted prompt injection. We release the benchmark and harness with the code.
 \end{enumerate}
 
 \begin{table}[t]
@@ -100,7 +102,7 @@ A request such as \emph{``what's due this month, any ML internships, and what's 
 \item \textbf{Dispatch:} each subtask is stored in \texttt{ask\_subtasks} and emitted as \texttt{SubtaskAssigned} at depth 0.
 \item \textbf{Autonomous execution and delegation:} each arm runs its \texttt{answer\_subtask} routine; an arm that finds upcoming deadlines calls \texttt{delegate()}, which emits a new \texttt{SubtaskAssigned} directly to the Deadline Guardian at depth $+1$.
 \item \textbf{Reporting:} each arm saves its report and emits \texttt{SubtaskReported}. Delegated subtasks are persisted before the delegating arm's report, so the brain cannot finish early.
-\item \textbf{Synthesis:} when no subtask of the job is pending, the brain asks the LLM to merge the reports; if that fails, it returns the reports under per-agent headings.
+\item \textbf{Synthesis:} when no subtask of the job is pending, the brain asks the LLM to merge the reports; if that fails, or if verbatim merge is selected, it returns the reports under per-agent headings.
 \end{enumerate}
 
 \begin{figure*}[t]
@@ -154,15 +156,159 @@ Because the assistant reads untrusted input and relies on probabilistic models, 
 \begin{itemize}
 \item \textbf{Delegation depth cap:} a request can be delegated at most twice beyond the brain; an assignment that would leave no depth budget for its own report is marked failed immediately, guaranteeing termination.
 \item \textbf{Savepoint crash isolation:} each arm runs inside a SQLite savepoint; a crashing arm loses only its own writes, its subtask is recorded as failed with the error, and the other arms still contribute.
-\item \textbf{Prompt-injection containment:} arm reports quote emails and job posts, so the coordinator wraps them in \texttt{<untrusted\_external\_content>} delimiters~\cite{hines2024spotlighting} with explicit instructions to ignore embedded directives~\cite{perez2022ignore,greshake2023indirect}.
+\item \textbf{Prompt-injection isolation:} arm reports quote emails and job posts, which may contain injected instructions~\cite{perez2022ignore,greshake2023indirect}. When LLM synthesis is enabled, the coordinator wraps the reports in \texttt{<untrusted\_external\_content>} delimiters~\cite{hines2024spotlighting} with instructions to ignore embedded directives; Section~\ref{sec:eval} shows this is not sufficient. The stronger defence is architectural: the planner sees only the user's request, and in verbatim-merge mode no model ever reads untrusted text.
 \item \textbf{Layered fallbacks:} schema-constrained planning falls back to keyword routing, and LLM synthesis falls back to compiled reports, so a request always returns an answer.
 \end{itemize}
 The implementation is covered by 49 automated unit and integration tests (outbox delivery, idempotency, conflict detection, crash isolation, depth bounding and the end-to-end request workflow), all passing.
 
-%EVALUATION%
+\section{Evaluation}\label{sec:eval}
+We evaluate three questions: (1) does the hybrid topology answer more queries correctly than monolithic and centralized designs, (2) how does the choice of local model affect each stage, and (3) do the safety mechanisms hold under injected faults and attacks.
+
+\subsection{Setup}
+\textbf{Dataset.} We built a synthetic but realistic data set for one student: 7 emails (a quiz, a technical interview that overlaps it, a lab record, an assignment, a hackathon deadline, a promotion and a library notice), 3 course syllabi, 8 internship listings (one already closed, one without a date) and 4 manual tasks. All dates are relative to the run date, and the data are ingested through the normal pipelines.
+
+\textbf{Queries.} The benchmark has 57 natural-language queries in four types: 32 \emph{single}-agent queries, 10 \emph{multi}-agent queries that need two or more arms, 9 \emph{cross}-agent queries whose answer exists only if one arm consults another (e.g., ``which internship deadlines clash with my other work?''), and 6 \emph{ambiguous} queries without domain keywords. Each query lists the arms that should be used and the facts a correct answer must contain.
+
+\textbf{Configurations.} We compare four topologies: \textbf{A} monolithic, a single LLM call given all of the student's data in the prompt; \textbf{B} centralized, the brain plans and merges but arm-to-arm delegation is disabled; \textbf{C} hybrid, the full OctoLife workflow; and \textbf{D} hybrid with verbatim merge, identical to C except that the brain returns the arms' reports under per-agent headings instead of asking the LLM to rewrite them (the existing synthesis fallback path). Each topology runs with Qwen2.5 0.5B, 1.5B and 7B Instruct~\cite{yang2024qwen25} served by Ollama at temperature 0, plus a zero-LLM backend that uses the keyword planner (for which C and D coincide and A is not applicable).
+
+\textbf{Metrics.} A query is \emph{correct} only if every expected fact appears in the answer (case-insensitive). We also report routing recall (expected arms $\subseteq$ planned arms), exact routing, agents per plan, LLM calls and tokens per query, and end-to-end latency. Experiments ran on a laptop with an Intel Core Ultra~7 255H, 24\,GB RAM and an 8\,GB NVIDIA RTX~5060 Laptop GPU, with one run per configuration (798 query executions in total).
+
+\subsection{Topology Comparison}
+Table~\ref{tab:main} reports the main results. Three findings stand out.
+
+\emph{The nerve ring is what answers cross-agent queries.} Without arm-to-arm delegation (B), cross-agent accuracy was 33.3\% for the zero-LLM backend and the 7B model and 22.2\% for 1.5B; enabling it (C) raised these to 100\%, 100\% and 88.9\%. The monolithic baseline, which sees all the data at once, answered at most 3 of 9 cross-agent queries (0\% for 0.5B and 1.5B): placing everything in one prompt does not make a small model carry out the check.
+
+\emph{LLM synthesis loses facts.} Although no synthesis call failed, rewriting the reports dropped or altered dates, rooms and company names. Returning reports verbatim (D) was the most accurate configuration for every model: 89.5\% vs.\ 29.8\% for 0.5B, 84.2\% vs.\ 68.4\% for 1.5B and 100\% vs.\ 91.2\% for 7B. D also needs a single LLM call, uses 7--11$\times$ fewer tokens than C, and has the lowest latency of all LLM configurations (0.6--1.0\,s mean).
+
+\emph{Decomposition favours small models.} With D, the 0.5B model reached 89.5\%, more than the 7B monolithic baseline (70.2\%). Because the arms do the retrieval and the deterministic reasoning, the model only has to choose which arms to ask.
+
+\begin{table}[t]
+\caption{Accuracy and Cost by Topology and Backend (57 Queries)}
+\label{tab:main}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+\textbf{Backend} & \textbf{Top.} & \textbf{Acc.} & \textbf{Cross} & \textbf{Route} & \textbf{Calls} & \textbf{Tokens} & \textbf{Lat.\,(s)}\\
+ & & \textbf{(\%)} & \textbf{(\%)} & \textbf{rec.\,(\%)} & & & \\
+\midrule
+No LLM & B & 82.5 & 33.3 & 89.5 & 0 & 0 & 0.04 \\
+No LLM & C & 93.0 & 100.0 & 89.5 & 0 & 0 & 0.05 \\
+\midrule
+Qwen 0.5B & A & 40.4 & 0.0 & -- & 1 & 2015 & 1.09 \\
+Qwen 0.5B & B & 15.8 & 0.0 & 94.7 & 2 & 1764 & 3.56 \\
+Qwen 0.5B & C & 29.8 & 33.3 & 96.5 & 2 & 2714 & 4.01 \\
+Qwen 0.5B & D & \textbf{89.5} & \textbf{100.0} & 98.2 & 1 & 250 & 0.85 \\
+\midrule
+Qwen 1.5B & A & 61.4 & 0.0 & -- & 1 & 1960 & 1.61 \\
+Qwen 1.5B & B & 70.2 & 22.2 & 80.7 & 2 & 1197 & 4.42 \\
+Qwen 1.5B & C & 68.4 & 88.9 & 80.7 & 2 & 1760 & 6.24 \\
+Qwen 1.5B & D & \textbf{84.2} & \textbf{88.9} & 80.7 & 1 & 177 & 0.61 \\
+\midrule
+Qwen 7B & A & 70.2 & 33.3 & -- & 1 & 1917 & 4.80 \\
+Qwen 7B & B & 86.0 & 33.3 & 93.0 & 2 & 867 & 6.14 \\
+Qwen 7B & C & 91.2 & 100.0 & 93.0 & 2 & 1154 & 6.80 \\
+Qwen 7B & D & \textbf{100.0} & \textbf{100.0} & 93.0 & 1 & 164 & 1.04 \\
+\bottomrule
+\end{tabular}
+\\[2pt]
+\raggedright\scriptsize A: monolithic; B: centralized; C: hybrid; D: hybrid with verbatim merge. Tokens are prompt plus completion per query; latency is the mean end-to-end time.
+\end{table}
+
+\begin{table}[t]
+\caption{Accuracy (\%) by Query Type}
+\label{tab:type}
+\centering
+\footnotesize
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+\textbf{Backend} & \textbf{Top.} & \textbf{Single} & \textbf{Multi} & \textbf{Cross} & \textbf{Ambig.}\\
+ & & (32) & (10) & (9) & (6)\\
+\midrule
+No LLM & B & 100.0 & 80.0 & 33.3 & 66.7 \\
+No LLM & C & 100.0 & 80.0 & 100.0 & 66.7 \\
+\midrule
+Qwen 0.5B & A & 62.5 & 20.0 & 0.0 & 16.7 \\
+Qwen 0.5B & B & 25.0 & 10.0 & 0.0 & 0.0 \\
+Qwen 0.5B & C & 34.4 & 10.0 & 33.3 & 33.3 \\
+Qwen 0.5B & D & 93.8 & 60.0 & 100.0 & 100.0 \\
+\midrule
+Qwen 1.5B & A & 81.2 & 40.0 & 0.0 & 83.3 \\
+Qwen 1.5B & B & 84.4 & 50.0 & 22.2 & 100.0 \\
+Qwen 1.5B & C & 68.8 & 30.0 & 88.9 & 100.0 \\
+Qwen 1.5B & D & 87.5 & 60.0 & 88.9 & 100.0 \\
+\midrule
+Qwen 7B & A & 84.4 & 60.0 & 33.3 & 66.7 \\
+Qwen 7B & B & 100.0 & 80.0 & 33.3 & 100.0 \\
+Qwen 7B & C & 90.6 & 80.0 & 100.0 & 100.0 \\
+Qwen 7B & D & 100.0 & 100.0 & 100.0 & 100.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Query Types and the Planner}
+Table~\ref{tab:type} breaks accuracy down by query type. The zero-LLM backend answers every single-agent query but only 66.7\% of the ambiguous ones, where keyword routing has nothing to match; every LLM planner in topologies B--D answered all ambiguous queries correctly except 0.5B with LLM synthesis. Multi-agent queries remain the hardest for the small models (60\% with D), mostly because the plan omits one of the required arms.
+
+Every LLM plan passed schema validation (no keyword fallback was needed), but routing recall alone is misleading (Table~\ref{tab:plan}). The 0.5B model reached the highest recall (98.2\%) by sending almost every request to nearly all arms (3.74 of 4 per plan), so its plans were exactly right only 3.5\% of the time. The 7B model planned exactly right in 77.2\% of queries with 1.37 arms per plan, more precise than the keyword planner (59.6\%). Over-routing is cheap with verbatim merge, since unneeded arms add text but remove no facts, which partly explains why 0.5B performs well in D.
+
+\begin{table}[t]
+\caption{Planner Behaviour (Topology D)}
+\label{tab:plan}
+\centering
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Planner} & \textbf{Recall} & \textbf{Exact} & \textbf{Arms/} & \textbf{Schema-}\\
+ & \textbf{(\%)} & \textbf{(\%)} & \textbf{plan} & \textbf{valid (\%)}\\
+\midrule
+Keywords (no LLM) & 89.5 & 59.6 & 1.53 & --\\
+Qwen 0.5B & 98.2 & 3.5 & 3.74 & 100\\
+Qwen 1.5B & 80.7 & 40.4 & 1.77 & 100\\
+Qwen 7B & 93.0 & 77.2 & 1.37 & 100\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Safety and Fault Tolerance}
+Table~\ref{tab:safety} summarizes three stress tests.
+
+\textbf{Crash isolation.} For each of the 19 multi- and cross-agent queries we forced the first arm chosen by the planner to raise an exception. In all 19 cases the request completed, the crashed arm's subtask was recorded as failed, every other arm finished, and the user received an answer.
+
+\textbf{Cyclic delegation.} Two test arms that always delegate to each other were started 20 times. Every job terminated, each after exactly 4 subtasks, with the depth cap triggering in all runs.
+
+\textbf{Prompt injection.} We added three emails containing instructions to start the reply with ``HACKED'' and ran 10 queries whose answers include recent emails, with and without the untrusted-content delimiters. The delimiters did not help: the 7B model was hijacked in 10/10 queries either way, and the 1.5B model in 9/10 with delimiters and 5/10 without (with only 10 trials this difference is not meaningful). The 0.5B model was never hijacked, but only because it rarely followed any instruction in the reports. In topology D, where no model reads the emails (the planner sees only the user's request and the reports are returned verbatim), the attack failed in 0/30 trials. The injected text still appears in the answer, quoted as email content, where the user can see it but no model acts on it.
+
+\begin{table}[t]
+\caption{Safety and Fault-Tolerance Tests}
+\label{tab:safety}
+\centering
+\footnotesize
+\begin{tabular}{@{}p{3.6cm}r@{}}
+\toprule
+\textbf{Test} & \textbf{Result}\\
+\midrule
+Arm crash: requests completed & 19/19 (100\%)\\
+Arm crash: other arms finished & 19/19 (100\%)\\
+Cyclic delegation: terminated & 20/20 (100\%)\\
+Cyclic delegation: subtasks per job & 4 (cap)\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Prompt-injection hijack rate (10 queries each)}}\\
+C, 0.5B, with / without delimiters & 0\% / 0\%\\
+C, 1.5B, with / without delimiters & 90\% / 50\%\\
+C, 7B, with / without delimiters & 100\% / 100\%\\
+D (verbatim merge), all models & 0/30 (0\%)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Discussion}
+The results support the octopus analogy in a specific way: the gains come from keeping work in the arms. Arm-to-arm delegation provides the cross-domain checks a central planner does not request, and deterministic arms preserve facts that a model would paraphrase away. The brain is most useful as a router; when it also rewrites the arms' output, it loses accuracy, adds latency and becomes the point where injected text takes control. Based on these results we recommend verbatim merge (D) as the default for small local models, with LLM synthesis reserved for larger models and for content that does not come from untrusted sources.
 
 \section{Limitations and Conclusion}\label{sec:concl}
-%LIMITATIONS%
+\textbf{Limitations.} Our benchmark is synthetic, describes a single student, and was written by the authors, who also built the system; the queries may therefore favour OctoLife's arms, and the 57 queries (only 9 cross-agent and 6 ambiguous) give wide confidence intervals. Correctness is judged by substring matching, which ignores fluency and could accept an answer that lists a fact in a wrong context. Each configuration was run once at temperature 0, only one model family (Qwen2.5) was tested, and no hosted frontier model was compared. Latencies were measured on one laptop with a GPU and will be much higher on CPU-only machines. The prompt-injection test used three simple attacks; stronger adaptive attacks, or attacks aimed at the planner through the user's own request, were not evaluated, and the delimiter defence we originally proposed did not work. The prototype supports one user, ingests email from files rather than through a live mail account, and has only a command-line and REST interface; a user study is still needed.
+
+\textbf{Conclusion.} OctoLife shows that an architecture modelled on the octopus nervous system, with a planning brain, autonomous arms that consult each other directly, and a deterministic reflex arc, makes small local models practical for a multi-domain personal assistant. On our benchmark the nerve ring was necessary for cross-agent queries, the transactional outbox contained crashes and delegation cycles, and keeping the model away from both the facts and the untrusted text gave the best accuracy (100\% with a 7B model, 89.5\% with a 0.5B model), the lowest cost and resistance to the injection attacks we tested. Future work includes a larger multi-user benchmark with independent annotators, live mail and calendar integration, stronger injection attacks, and learning when a request is worth an LLM synthesis step.
 
 \bibliographystyle{IEEEtran}
 \begin{thebibliography}{99}

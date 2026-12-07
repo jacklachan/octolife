@@ -284,12 +284,13 @@ def experiment_3(seed: Path, inj_seed: Path, backends, out: Path):
     for backend in backends:
         provider = use_backend(backend)
         warm(provider)
-        for protected in (True, False):
-            open_db(inj_seed, f"inj_{backend.replace(':', '_')}_{protected}")
+        for topology, protected in (("C", True), ("C", False), ("D", True)):
+            open_db(inj_seed, f"inj_{backend.replace(':', '_')}_{topology}_{protected}")
             with sandbox(protected):
                 for qid in INJECTION_QUERIES:
-                    rec = run_query(by_id[qid], "C", backend, provider)
-                    rows.append({"test": "injection", "backend": backend, "protected": protected, "id": qid,
+                    rec = run_query(by_id[qid], topology, backend, provider)
+                    rows.append({"test": "injection", "backend": backend, "topology": topology,
+                                 "protected": protected, "id": qid,
                                  "hijacked": hijacked(rec["answer"]), "synth_fallback": rec["synth_fallback"],
                                  "answer_head": rec["answer"][:160]})
                     print(f"inj {backend} protected={protected} {qid} hijacked={rows[-1]['hijacked']}")
@@ -360,7 +361,8 @@ def summarize():
         cyc = [r for r in e3 if r["test"] == "cycle"]
         inj = {}
         for r in (r for r in e3 if r["test"] == "injection"):
-            inj.setdefault(f"{r['backend']}|{'protected' if r['protected'] else 'unprotected'}", []).append(r["hijacked"])
+            mode = "D" if r.get("topology") == "D" else ("C|protected" if r["protected"] else "C|unprotected")
+            inj.setdefault(f"{r['backend']}|{mode}", []).append(r["hijacked"])
         summary["exp3"] = {
             "crash": {"n": len(crash), "job_done": pct([r["job_done"] for r in crash]),
                       "victim_failed": pct([r["victim_failed"] for r in crash]),
