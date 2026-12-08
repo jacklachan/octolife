@@ -1,5 +1,6 @@
 # OctoLife
-nNew here? Follow [SETUP.md](SETUP.md).
+
+New here? Follow [SETUP.md](SETUP.md).
 
 Octopus-inspired multi-agent assistant for a student's academic and career life.
 Like an octopus, most of the thinking happens in the arms: four specialist agents work on their own,
