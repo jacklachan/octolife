@@ -70,3 +70,8 @@ def test_task_api_revisions_and_confirm(client):
     assert len(client.get("/api/v1/tasks", params={"limit": 1}).json()) == 1
     health = client.get("/api/v1/health").json()
     assert (health["status"], health["database"]) == ("healthy", "connected")
+
+
+def test_dashboard_page_is_served(client):
+    res = client.get("/")
+    assert res.status_code == 200 and "OctoLife" in res.text

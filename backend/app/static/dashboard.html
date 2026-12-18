@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OctoLife Dashboard</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #2a313c; --text: #e6edf3; --muted: #8b949e;
+    --accent: #a371f7; --academic: #58a6ff; --career: #3fb950; --personal: #d29922;
+    --high: #f85149; --medium: #d29922; --low: #8b949e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 22px; }
+  header .tag { color: var(--muted); }
+  header .actions { margin-left: auto; display: flex; gap: 8px; }
+  button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { display: grid; gap: 16px; padding: 16px 24px; grid-template-columns: repeat(12, 1fr); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+  section h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .span-12 { grid-column: span 12; } .span-8 { grid-column: span 8; } .span-7 { grid-column: span 7; }
+  .span-5 { grid-column: span 5; } .span-4 { grid-column: span 4; }
+  @media (max-width: 900px) { main { padding: 16px; } .span-8, .span-7, .span-5, .span-4 { grid-column: span 12; } }
+
+  .octo { display: grid; gap: 12px; grid-template-columns: repeat(4, 1fr); }
+  .brain { grid-column: 1 / -1; justify-self: center; width: min(360px, 100%); border-color: var(--accent); }
+  .agent { border: 1px solid var(--line); border-radius: 10px; padding: 12px; text-align: center; transition: box-shadow .3s; }
+  .agent .role { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .agent .name { font-weight: 600; margin: 2px 0; }
+  .agent .runs { font-size: 26px; font-weight: 700; }
+  .agent .last { font-size: 12px; color: var(--muted); }
+  .agent.pulse { box-shadow: 0 0 0 2px var(--accent); }
+  .bus { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 12px; border-top: 1px dashed var(--line); padding-top: 8px; }
+  @media (max-width: 700px) { .octo { grid-template-columns: repeat(2, 1fr); } }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .tile .n { font-size: 24px; font-weight: 700; } .tile .l { color: var(--muted); font-size: 12px; }
+
+  .alert { border-left: 4px solid var(--high); background: #f851491a; padding: 10px 12px; border-radius: 6px; margin-bottom: 8px; display: flex; gap: 12px; align-items: flex-start; }
+  .alert.medium { border-color: var(--medium); background: #d299221a; }
+  .alert.low { border-color: var(--low); background: #8b949e1a; }
+  .alert .body { flex: 1; min-width: 0; } .alert b { color: #fff; }
+  .alert .t { font-weight: 600; }
+  .empty { color: var(--muted); font-style: italic; }
+
+  .briefing h3 { margin: 0 0 8px; font-size: 18px; } .briefing h4 { margin: 12px 0 4px; color: var(--accent); }
+  .briefing p { margin: 4px 0; } .briefing li { margin-left: 18px; }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
+  .d-academic { color: var(--academic); border-color: var(--academic); } .d-career { color: var(--career); border-color: var(--career); }
+  .d-personal { color: var(--personal); border-color: var(--personal); }
+  .s-proposed { color: var(--medium); } .s-confirmed { color: var(--career); } .s-overdue { color: var(--high); }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .ask { display: flex; gap: 8px; } .ask input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; }
+  .answer { margin-top: 10px; white-space: pre-wrap; } .cite { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  #status { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🐙 OctoLife</h1>
+  <span class="tag">Arms act locally. The brain steps in only when they collide.</span>
+  <div class="actions">
+    <span id="status"></span>
+    <button id="seed" class="primary">Load demo data</button>
+    <button id="regen">Regenerate briefing</button>
+  </div>
+</header>
+<main>
+  <section class="span-12">
+    <h2>Agents (runs so far)</h2>
+    <div class="octo" id="octo"></div>
+  </section>
+
+  <section class="span-12"><h2>Summary</h2><div class="tiles" id="tiles"></div></section>
+
+  <section class="span-7"><h2>Conflicts &amp; alerts (Central Coordinator)</h2><div id="alerts"></div></section>
+  <section class="span-5 briefing"><h2>Daily briefing</h2><div id="briefing" class="empty">Loading…</div></section>
+
+  <section class="span-8"><h2>Tasks (Deadline Guardian)</h2><div class="table-wrap"><table id="tasks"></table></div></section>
+  <section class="span-4">
+    <h2>Ask the syllabus (Academic agent)</h2>
+    <form class="ask" id="ask"><input id="q" placeholder="e.g. what is the late penalty?" aria-label="Question"><button>Ask</button></form>
+    <div id="answer"></div>
+  </section>
+
+  <section class="span-7"><h2>Internships (Internship agent)</h2><div class="table-wrap"><table id="opps"></table></div></section>
+  <section class="span-5"><h2>Event outbox (how the agents talk)</h2><div class="table-wrap"><table id="events"></table></div></section>
+</main>
+<script>
+const AGENTS = [
+  { id: "CentralCoordinator", label: "Central Coordinator", role: "central brain", brain: true },
+  { id: "MailIntelligence", label: "Mail Intelligence", role: "arm" },
+  { id: "InternshipIntelligence", label: "Internship Intelligence", role: "arm" },
+  { id: "AcademicIntelligence", label: "Academic Intelligence", role: "arm" },
+  { id: "DeadlineGuardian", label: "Deadline Guardian", role: "reflex · no LLM" },
+];
+const CONFLICTS = ["cross_domain_conflict", "schedule_conflict", "possible_duplicate"];
+const lastCounts = {};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const bold = s => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+const md = s => esc(s).split("\n").map(l =>
+  l.startsWith("## ") ? `<h4>${bold(l.slice(3))}</h4>` : l.startsWith("# ") ? `<h3>${bold(l.slice(2))}</h3>` :
+  l.startsWith("- ") ? `<li>${bold(l.slice(2))}</li>` : l.trim() ? `<p>${bold(l)}</p>` : "").join("");
+const when = iso => iso ? new Date(iso).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+
+async function api(path, opts = {}) {
+  const r = await fetch("/api/v1" + path, { headers: { "Content-Type": "application/json" }, ...opts });
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  return r.status === 204 ? null : r.json();
+}
+const post = (path, body) => api(path, { method: "POST", body: body ? JSON.stringify(body) : undefined });
+const status = t => $("status").textContent = t;
+
+function renderAgents(runs) {
+  const by = {};
+  for (const r of runs) (by[r.agent_name] ??= []).push(r);
+  const card = a => {
+    const list = by[a.id] || [], n = list.length, last = list[0];
+    const pulse = lastCounts[a.id] !== undefined && n > lastCounts[a.id];
+    lastCounts[a.id] = n;
+    return `<div class="agent ${a.brain ? "brain" : ""} ${pulse ? "pulse" : ""}">
+      <div class="role">${a.role}</div><div class="name">${a.label}</div><div class="runs">${n}</div>
+      <div class="last">${last ? `last: ${esc(last.status)} · ${last.duration_ms} ms${last.model ? " · " + esc(last.model) : ""}` : "idle"}</div></div>`;
+  };
+  $("octo").innerHTML = card(AGENTS[0]) + `<div class="bus">▲ typed events through the database outbox ▲</div>` + AGENTS.slice(1).map(card).join("");
+}
+
+function renderTiles(s) {
+  const t = s.tasks_by_status;
+  const tiles = [["Proposed", t.proposed], ["Confirmed", t.confirmed], ["Overdue", t.overdue], ["Unread alerts", s.unread_notifications]];
+  $("tiles").innerHTML = tiles.map(([l, n]) => `<div class="tile"><div class="n">${n ?? 0}</div><div class="l">${l}</div></div>`).join("");
+}
+
+function renderAlerts(notes) {
+  const list = notes.filter(n => n.type !== "daily_briefing");
+  $("alerts").innerHTML = list.length ? list.map(n => `
+    <div class="alert ${esc(n.priority)}"><div class="body">
+      <div class="t">${CONFLICTS.includes(n.type) ? "⚠ " : "⏰ "}${esc(n.title)}</div><div>${bold(esc(n.body_markdown))}</div></div>
+      <button data-dismiss="${esc(n.id)}">Dismiss</button></div>`).join("")
+    : `<div class="empty">No conflicts. The arms are handling things locally.</div>`;
+}
+
+function renderTasks(tasks) {
+  $("tasks").innerHTML = `<tr><th>Due</th><th>Task</th><th>Domain</th><th>Status</th><th></th></tr>` + (tasks.length ? tasks.map(t => `
+    <tr><td class="mono">${when(t.due_datetime_utc)}</td><td>${esc(t.title)}${t.is_deadline_explicit ? "" : ' <span class="pill" title="date was inferred">inferred</span>'}</td>
+    <td><span class="pill d-${esc(t.domain)}">${esc(t.domain)}</span></td><td class="s-${esc(t.status)}">${esc(t.status)}</td>
+    <td>${t.status === "proposed" ? `<button data-confirm="${esc(t.id)}">Confirm</button>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">No tasks yet. Click “Load demo data”.</td></tr>`);
+}
+
+function renderOpps(opps) {
+  $("opps").innerHTML = `<tr><th>Role</th><th>Org</th><th>Season</th><th>Closes</th><th>Status</th></tr>` + (opps.length ? opps.map(o => `
+    <tr><td>${esc(o.title)}</td><td>${esc(o.organization)}</td><td>${esc(o.cycle_season)}</td>
+    <td class="mono">${o.closing_date_utc ? when(o.closing_date_utc) : "rolling"}</td><td>${esc(o.status)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">No listings harvested yet.</td></tr>`);
+}
+
+function renderEvents(events) {
+  $("events").innerHTML = `<tr><th>Event</th><th>Depth</th><th>Status</th></tr>` + (events.length ? events.map(e => `
+    <tr><td class="mono">${esc(e.type)}</td><td>${"↳".repeat(e.depth)}${e.depth}</td><td>${esc(e.status)}</td></tr>`).join("")
+    : `<tr><td colspan="3" class="empty">No events yet.</td></tr>`);
+}
+
+async function refresh() {
+  try {
+    const [summary, notes, tasks, opps, events, runs] = await Promise.all([
+      api("/dashboard/summary"), api("/notifications?limit=50"), api("/tasks?limit=50"),
+      api("/opportunities?limit=50"), api("/agents/events?limit=12"), api("/agents/runs?limit=200")]);
+    renderAgents(runs); renderTiles(summary); renderAlerts(notes); renderTasks(tasks); renderOpps(opps); renderEvents(events);
+  } catch (e) { status("API error: " + e.message); }
+}
+
+async function loadBriefing() {
+  try { $("briefing").className = ""; $("briefing").innerHTML = md((await api("/dashboard/briefing")).body_markdown); }
+  catch (e) { $("briefing").textContent = "Briefing unavailable: " + e.message; }
+}
+
+async function seed() {
+  $("seed").disabled = true; status("Feeding the arms…");
+  try {
+    const day = n => new Date(Date.now() + n * 864e5);
+    const exam = day(3), fin = day(10);
+    const mon = d => d.toLocaleString("en", { month: "short", timeZone: "UTC" });
+    const ymd = exam.toISOString().slice(0, 10);
+    const email = `From: prof.rao@uni.example.edu\nTo: student@localhost\nSubject: CS410 midterm schedule\n` +
+      `Date: ${new Date().toUTCString()}\nMessage-ID: <demo-${Date.now()}@uni.example.edu>\n\n` +
+      `Hi all,\nThe CS410 midterm exam is on ${mon(exam)} ${exam.getUTCDate()}, 2pm - 4pm in Hall B.\n` +
+      `Assignment 3 is due next Friday at 11pm.\n`;
+    await post("/mail/ingest", { raw: email });
+    await post("/tasks", { title: "FinTech internship interview", domain: "career",
+      scheduled_start_utc: `${ymd}T15:00:00Z`, due_datetime_utc: `${ymd}T16:30:00Z` });
+    await post("/opportunities/harvest");
+    await post("/courses/upload", { filename: "cs410-syllabus.md", course_code: "CS410", term: "Fall 2026", text:
+      `# CS410 Database Systems\n## Grading\nAssignments 30%, midterm exam 30%, final exam 40%. Late penalty is 10% per day.\n` +
+      `## Key dates\nMidterm exam: ${mon(exam)} ${exam.getUTCDate()}, ${exam.getUTCFullYear()}, 2pm - 4pm\n` +
+      `Final exam: ${mon(fin)} ${fin.getUTCDate()}, ${fin.getUTCFullYear()}, 9am - 12pm\n## Office hours\nTuesdays 3pm in room 204.\n` });
+    status("Agents are reacting…");
+    await new Promise(r => setTimeout(r, 2500));  // outbox drains every second
+    await refresh(); await loadBriefing(); status("Demo data loaded");
+  } catch (e) { status("Seed failed: " + e.message); }
+  $("seed").disabled = false;
+}
+
+document.addEventListener("click", async ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.confirm) { await post(`/tasks/${b.dataset.confirm}/confirm`); refresh(); }
+  if (b.dataset.dismiss) { await post(`/notifications/${b.dataset.dismiss}/dismiss`); refresh(); }
+});
+$("seed").onclick = seed;
+$("regen").onclick = loadBriefing;
+$("ask").onsubmit = async ev => {
+  ev.preventDefault();
+  const q = $("q").value.trim(); if (!q) return;
+  try {
+    const r = await post("/academic/query", { question: q });
+    $("answer").innerHTML = `<div class="answer">${esc(r.answer)}</div>` +
+      r.citations.map(c => `<div class="cite">source: ${esc(c.filename)} · chunk ${c.chunk_index}</div>`).join("");
+  } catch (e) { $("answer").textContent = e.message; }
+};
+
+refresh(); loadBriefing(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>
