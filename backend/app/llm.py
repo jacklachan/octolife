@@ -108,6 +108,9 @@ _ABS = re.compile(rf"\b({'|'.join(MONTHS)})[a-z]*\.?\s+(\d{{1,2}})(?!\d)(?:st|nd
 _DMY = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({'|'.join(MONTHS)})[a-z]*\.?(?:,?\s+(\d{{4}}))?{_TIMES}", re.I)
 # shortcut: numeric dates are read day-first (India); a US-style 12/21/2026 is skipped as invalid, not misread
 _NUM = re.compile(rf"\b(\d{{1,2}})[./-](\d{{1,2}})[./-](\d{{4}})\b{_TIMES}", re.I)
+# forwarded-mail headers ("Date: Wed, Dec 9...") and letter references ("Ref. No ... dated 23.10.2026") carry dates
+# that are not commitments
+_NOT_A_DEADLINE = re.compile(r"^\W*(date|sent)\s*:.*\d{4},?\s+at\s+\d|\bref\.?\s*no\b|\bdated\b", re.I)
 _KEYWORDS = [
     ("academic", r"\b(exam|midterm|quiz|assignment|lecture|syllabus|course|lab|homework|submission|professor)"),
     ("career", r"\b(intern|interview|recruit|hiring|application|resume|offer letter)"),
@@ -132,6 +135,8 @@ class MockLLMProvider:
         domain = classification if classification in ("academic", "career") else "personal"
         tasks = []
         for line in content.splitlines():
+            if _NOT_A_DEADLINE.search(line):
+                continue
             for m in _REL.finditer(line):
                 weekday, hour, minute, ampm = m.groups()
                 days = (WEEKDAYS.index(weekday.lower()) - anchor.weekday()) % 7 or 7
@@ -162,7 +167,7 @@ class MockLLMProvider:
 
     @staticmethod
     def _task(line, quote, domain, start, due, explicit) -> dict:
-        return {"title": line.strip()[:255], "domain": domain, "start_iso": start.isoformat() if start else None,
+        return {"title": line.replace("*", "").strip()[:255], "domain": domain, "start_iso": start.isoformat() if start else None,
                 "due_iso": due.isoformat(), "is_explicit": explicit, "evidence_quote": quote}
 
     def synthesize_briefing(self, wrapped_context: str) -> str:

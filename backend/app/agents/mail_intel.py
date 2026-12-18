@@ -37,7 +37,12 @@ def ingest_email(session, user: UserPreferences, raw: str, llm: LLMProvider) -> 
     if anchor.tzinfo is None:
         anchor = anchor.replace(tzinfo=now().tzinfo)
     part = msg.get_body(preferencelist=("plain", "html"))
-    body = part.get_content() if part else ""
+    if part is None:
+        body = ""
+    elif part.get_content_charset() is None and not part.is_multipart() and isinstance(part.get_payload(), str):
+        body = part.get_payload()  # no charset header: get_content() would turn "–" into the text "–"
+    else:
+        body = part.get_content()
     if part is not None and part.get_content_type() == "text/html":
         body = sanitize_html(body)
 
@@ -59,7 +64,8 @@ def ingest_email(session, user: UserPreferences, raw: str, llm: LLMProvider) -> 
         tasks = []
         if result.classification in ("academic", "career"):
             for item in result.tasks:
-                task = propose_from_extraction(session, run, user.id, item, anchor, "email", record.id, body)
+                task = propose_from_extraction(session, run, user.id, item, anchor, "email", record.id, body,
+                                               title_prefix=f"{record.subject[:80]}: " if record.subject else "")
                 if task:
                     tasks.append(task)
         record.is_actionable = bool(tasks)

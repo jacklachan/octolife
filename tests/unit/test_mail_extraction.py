@@ -83,3 +83,18 @@ def test_indian_date_formats():
             "Timetable for December 2026 released.\nHackathon on Jan 9, 10am - 6pm.")
     dues = [t["due_iso"] for t in MockLLMProvider().extract_commitments(text, anchor)["tasks"]]
     assert dues == ["2026-12-21T23:59:00+00:00", "2026-12-24T17:00:00+00:00", "2027-01-09T18:00:00+00:00"]
+
+
+def test_forwarded_headers_and_references_are_not_deadlines():
+    anchor = datetime(2026, 12, 17, 10, tzinfo=UTC)
+    text = ("---------- Forwarded message ---------\nDate: Wed, Dec 9, 2026 at 8:12 PM\n"
+            "(Ref. No. VTU/2026-27/84 dated 23.10.2026)\nSubmit the form by *December 31, 2026, 5 PM*.")
+    [task] = MockLLMProvider().extract_commitments(text, anchor)["tasks"]
+    assert task["due_iso"] == "2026-12-31T17:00:00+00:00" and "*" not in task["title"]
+
+
+def test_non_ascii_body_without_charset(db, user):
+    ingest_email(db, user, mail("AI Agent Hackathon on 26–27 December 2026 in the CSE lab.", "<na-1@uni.edu>",
+                                "lab hackathon"), MockLLMProvider())
+    task = db.scalar(select(Task))
+    assert task.due_datetime_utc == datetime(2026, 12, 27, 23, 59, tzinfo=UTC)

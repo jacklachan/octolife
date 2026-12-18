@@ -71,13 +71,12 @@
   <span class="tag">Arms act locally. The brain steps in only when they collide.</span>
   <div class="actions">
     <span id="status"></span>
-    <button id="seed" class="primary">Load demo data</button>
     <button id="regen">Regenerate briefing</button>
   </div>
 </header>
 <main>
   <section class="span-12">
-    <h2>Agents (runs so far)</h2>
+    <h2>The 5 agents (one of each) and how many times each has run</h2>
     <div class="octo" id="octo"></div>
   </section>
 
@@ -131,7 +130,7 @@ function renderAgents(runs) {
     const pulse = lastCounts[a.id] !== undefined && n > lastCounts[a.id];
     lastCounts[a.id] = n;
     return `<div class="agent ${a.brain ? "brain" : ""} ${pulse ? "pulse" : ""}">
-      <div class="role">${a.role}</div><div class="name">${a.label}</div><div class="runs">${n}</div>
+      <div class="role">${a.role}</div><div class="name">${a.label}</div><div class="runs">${n} <small style="font-size:13px;font-weight:400;color:var(--muted)">run${n === 1 ? "" : "s"}</small></div>
       <div class="last">${last ? `last: ${esc(last.status)} · ${last.duration_ms} ms${last.model ? " · " + esc(last.model) : ""}` : "idle"}</div></div>`;
   };
   $("octo").innerHTML = card(AGENTS[0]) + `<div class="bus">▲ typed events through the database outbox ▲</div>` + AGENTS.slice(1).map(card).join("");
@@ -157,7 +156,7 @@ function renderTasks(tasks) {
     <tr><td class="mono">${when(t.due_datetime_utc)}</td><td>${esc(t.title)}${t.is_deadline_explicit ? "" : ' <span class="pill" title="date was inferred">inferred</span>'}</td>
     <td><span class="pill d-${esc(t.domain)}">${esc(t.domain)}</span></td><td class="s-${esc(t.status)}">${esc(t.status)}</td>
     <td>${t.status === "proposed" ? `<button data-confirm="${esc(t.id)}">Confirm</button>` : ""}</td></tr>`).join("")
-    : `<tr><td colspan="5" class="empty">No tasks yet. Click “Load demo data”.</td></tr>`);
+    : `<tr><td colspan="5" class="empty">No tasks yet.</td></tr>`);
 }
 
 function renderOpps(opps) {
@@ -187,38 +186,11 @@ async function loadBriefing() {
   catch (e) { $("briefing").textContent = "Briefing unavailable: " + e.message; }
 }
 
-async function seed() {
-  $("seed").disabled = true; status("Feeding the arms…");
-  try {
-    const day = n => new Date(Date.now() + n * 864e5);
-    const exam = day(3), fin = day(10);
-    const mon = d => d.toLocaleString("en", { month: "short", timeZone: "UTC" });
-    const ymd = exam.toISOString().slice(0, 10);
-    const email = `From: prof.rao@uni.example.edu\nTo: student@localhost\nSubject: CS410 midterm schedule\n` +
-      `Date: ${new Date().toUTCString()}\nMessage-ID: <demo-${Date.now()}@uni.example.edu>\n\n` +
-      `Hi all,\nThe CS410 midterm exam is on ${mon(exam)} ${exam.getUTCDate()}, 2pm - 4pm in Hall B.\n` +
-      `Assignment 3 is due next Friday at 11pm.\n`;
-    await post("/mail/ingest", { raw: email });
-    await post("/tasks", { title: "FinTech internship interview", domain: "career",
-      scheduled_start_utc: `${ymd}T15:00:00Z`, due_datetime_utc: `${ymd}T16:30:00Z` });
-    await post("/opportunities/harvest");
-    await post("/courses/upload", { filename: "cs410-syllabus.md", course_code: "CS410", term: "Fall 2026", text:
-      `# CS410 Database Systems\n## Grading\nAssignments 30%, midterm exam 30%, final exam 40%. Late penalty is 10% per day.\n` +
-      `## Key dates\nMidterm exam: ${mon(exam)} ${exam.getUTCDate()}, ${exam.getUTCFullYear()}, 2pm - 4pm\n` +
-      `Final exam: ${mon(fin)} ${fin.getUTCDate()}, ${fin.getUTCFullYear()}, 9am - 12pm\n## Office hours\nTuesdays 3pm in room 204.\n` });
-    status("Agents are reacting…");
-    await new Promise(r => setTimeout(r, 2500));  // outbox drains every second
-    await refresh(); await loadBriefing(); status("Demo data loaded");
-  } catch (e) { status("Seed failed: " + e.message); }
-  $("seed").disabled = false;
-}
-
 document.addEventListener("click", async ev => {
   const b = ev.target.closest("button"); if (!b) return;
   if (b.dataset.confirm) { await post(`/tasks/${b.dataset.confirm}/confirm`); refresh(); }
   if (b.dataset.dismiss) { await post(`/notifications/${b.dataset.dismiss}/dismiss`); refresh(); }
 });
-$("seed").onclick = seed;
 $("regen").onclick = loadBriefing;
 $("ask").onsubmit = async ev => {
   ev.preventDefault();
