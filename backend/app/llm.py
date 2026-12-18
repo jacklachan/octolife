@@ -101,8 +101,13 @@ MONTHS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
 _TIME = r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)"
 _REL = re.compile(rf"\bnext\s+({'|'.join(WEEKDAYS)})(?:\s+at\s+{_TIME})?", re.I)
-_ABS = re.compile(rf"\b({'|'.join(MONTHS)})[a-z]*\.?\s+(\d{{1,2}})(?:,?\s+(\d{{4}}))?"
-                  rf"(?:,?\s+(?:at\s+)?{_TIME}(?:\s*[-–]\s*{_TIME})?)?", re.I)
+_TIMES = rf"(?:,?\s+(?:at\s+|from\s+)?{_TIME}(?:\s*(?:[-–]|to)\s*{_TIME})?)?"
+# (?!\d) stops "December 2026" from reading as "December 20"
+_ABS = re.compile(rf"\b({'|'.join(MONTHS)})[a-z]*\.?\s+(\d{{1,2}})(?!\d)(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?{_TIMES}", re.I)
+# Indian style: "21st December 2026", "21 Dec"
+_DMY = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({'|'.join(MONTHS)})[a-z]*\.?(?:,?\s+(\d{{4}}))?{_TIMES}", re.I)
+# shortcut: numeric dates are read day-first (India); a US-style 12/21/2026 is skipped as invalid, not misread
+_NUM = re.compile(rf"\b(\d{{1,2}})[./-](\d{{1,2}})[./-](\d{{4}})\b{_TIMES}", re.I)
 _KEYWORDS = [
     ("academic", r"\b(exam|midterm|quiz|assignment|lecture|syllabus|course|lab|homework|submission|professor)"),
     ("career", r"\b(intern|interview|recruit|hiring|application|resume|offer letter)"),
@@ -133,20 +138,26 @@ class MockLLMProvider:
                 day = (anchor + timedelta(days=days)).date()
                 due = datetime.combine(day, _hm(hour, minute, ampm) if hour else time(23, 59), anchor.tzinfo)
                 tasks.append(self._task(line, m.group(0), domain, None, due, explicit=False))
-            for m in _ABS.finditer(line):
-                mon, dd, yyyy, h1, m1, a1, h2, m2, a2 = m.groups()
-                try:
-                    day = date(int(yyyy) if yyyy else anchor.year, MONTHS[mon.lower()[:3]], int(dd))
-                    if not yyyy and day < anchor.date():
-                        day = day.replace(year=day.year + 1)
-                except ValueError:  # "Feb 30" and friends
-                    continue
-                start = datetime.combine(day, _hm(h1, m1, a1), anchor.tzinfo) if h2 else None
-                if h2:
-                    due = datetime.combine(day, _hm(h2, m2, a2), anchor.tzinfo)
-                else:
-                    due = datetime.combine(day, _hm(h1, m1, a1) if h1 else time(23, 59), anchor.tzinfo)
-                tasks.append(self._task(line, m.group(0), domain, start, due, explicit=bool(h1)))
+            for pattern, order in ((_ABS, "mdy"), (_DMY, "dmy"), (_NUM, "num")):
+                for m in pattern.finditer(line):
+                    a, b, yyyy, h1, m1, a1, h2, m2, a2 = m.groups()
+                    try:
+                        if order == "num":
+                            month, dd = int(b), int(a)
+                        else:
+                            mon, dd = (a, b) if order == "mdy" else (b, a)
+                            month, dd = MONTHS[mon.lower()[:3]], int(dd)
+                        day = date(int(yyyy) if yyyy else anchor.year, month, dd)
+                        if not yyyy and day < anchor.date():
+                            day = day.replace(year=day.year + 1)
+                    except ValueError:  # "Feb 30" and friends
+                        continue
+                    start = datetime.combine(day, _hm(h1, m1, a1), anchor.tzinfo) if h2 else None
+                    if h2:
+                        due = datetime.combine(day, _hm(h2, m2, a2), anchor.tzinfo)
+                    else:
+                        due = datetime.combine(day, _hm(h1, m1, a1) if h1 else time(23, 59), anchor.tzinfo)
+                    tasks.append(self._task(line, m.group(0), domain, start, due, explicit=bool(h1)))
         return {"classification": classification, "tasks": tasks[:10]}
 
     @staticmethod

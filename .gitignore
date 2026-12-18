@@ -10,3 +10,4 @@ __pycache__/
 eval/results/dbs/
 eval/results/feed.json
 eval/results/run.log
+data/

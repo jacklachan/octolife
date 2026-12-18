@@ -75,3 +75,11 @@ def test_html_body_is_sanitized(db, user):
     record = ingest_email(db, user, raw, MockLLMProvider())
     assert "<script>" not in record.sanitized_body_text and "alert" not in record.sanitized_body_text
     assert db.scalar(select(Task)).due_datetime_utc == datetime(2026, 11, 20, 23, tzinfo=UTC)
+
+
+def test_indian_date_formats():
+    anchor = datetime(2026, 12, 17, 10, tzinfo=UTC)
+    text = ("Fees with fine till 21st December 2026.\nRegister by 24-12-2026, 5pm.\n"
+            "Timetable for December 2026 released.\nHackathon on Jan 9, 10am - 6pm.")
+    dues = [t["due_iso"] for t in MockLLMProvider().extract_commitments(text, anchor)["tasks"]]
+    assert dues == ["2026-12-21T23:59:00+00:00", "2026-12-24T17:00:00+00:00", "2027-01-09T18:00:00+00:00"]
